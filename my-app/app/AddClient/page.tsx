@@ -63,10 +63,19 @@ const SECCIONES: Seccion[] = [
 const slug = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
-// TODO: reemplazar por la inserción en Supabase (el servidor también genera la contraseña inicial del cliente).
-async function guardarCliente(datos: Record<string, string>): Promise<boolean> {
-  console.log("nuevo cliente", datos);
-  return true;
+async function guardarCliente(datos: Record<string, string>): Promise<{ contrasena?: string; error?: string }> {
+  try {
+    const res = await fetch("/api/clientes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(datos),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) return { error: json.error ?? "No pudimos guardar al cliente. Inténtalo de nuevo." };
+    return { contrasena: json.contrasenaTemporal };
+  } catch {
+    return { error: "No pudimos conectar con el servidor. Revisa tu conexión." };
+  }
 }
 
 const inputClase =
@@ -77,17 +86,27 @@ export default function AddClient() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
+  const [contrasena, setContrasena] = useState("");
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(contrasena);
+      setAviso("Contraseña copiada");
+      setTimeout(() => setAviso(""), 2500);
+    } catch {
+      setAviso("No se pudo copiar; anótala manualmente");
+    }
+  }
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const datos = Object.fromEntries(new FormData(e.currentTarget).entries()) as Record<string, string>;
     setGuardando(true);
     setError("");
-    const ok = await guardarCliente(datos);
+    const r = await guardarCliente(datos);
     setGuardando(false);
-    if (!ok) return setError("No pudimos guardar al cliente. Inténtalo de nuevo.");
-    setAviso("Cliente agregado");
-    setTimeout(() => router.push("/HomeNutri"), 1200);
+    if (r.error || !r.contrasena) return setError(r.error ?? "No pudimos guardar al cliente. Inténtalo de nuevo.");
+    setContrasena(r.contrasena);
   }
 
   return (
@@ -147,8 +166,27 @@ export default function AddClient() {
       </main>
 
       {aviso && (
-        <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 rounded-xl bg-stone-900 px-5 py-3 text-sm font-medium text-white shadow-lg">
+        <div role="status" className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-xl bg-stone-900 px-5 py-3 text-sm font-medium text-white shadow-lg">
           {aviso}
+        </div>
+      )}
+
+      {contrasena && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="titulo-clave" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h2 id="titulo-clave" className="text-xl font-semibold">Cliente agregado</h2>
+            <p className="mt-2 text-stone-500">Esta es la contraseña temporal del cliente. Dísala para su primer ingreso; después deberá crear una propia.</p>
+            <p className="mt-4 select-all rounded-xl bg-emerald-50 px-4 py-4 text-center font-mono text-2xl tracking-widest">{contrasena}</p>
+            <p className="mt-3 rounded-xl bg-orange-50 px-4 py-3 text-sm">No podrás volver a verla. Vence en 48 horas si el cliente no entra.</p>
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+              <button onClick={copiar} className="rounded-xl border border-stone-200 px-4 py-3 text-base font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
+                Copiar
+              </button>
+              <button onClick={() => router.push("/HomeNutri")} className="flex-1 rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2">
+                Ya la anoté, continuar
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
