@@ -12,7 +12,7 @@ const SECCIONES: Seccion[] = [
   {
     titulo: "Datos generales e historia personal",
     obligatoria: true,
-    campos: [["Nombre del paciente"], ["Fecha de nacimiento", "date"], ["Género"], ["Edad", "number"], ["Colonia"], ["Municipio"], ["Código postal"], ["Teléfono", "tel"], ["Correo electrónico", "email"], ["Estado civil"], ["Motivo de consulta", "area"]],
+    campos: [["Nombre del paciente"], ["Fecha de nacimiento", "date"], ["Género"], ["Colonia"], ["Municipio"], ["Código postal"], ["Teléfono", "tel"], ["Correo electrónico", "email"], ["Estado civil"], ["Motivo de consulta", "area"]],
   },
   {
     titulo: "Salud personal y familiar",
