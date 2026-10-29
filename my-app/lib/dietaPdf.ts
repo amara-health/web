@@ -1,0 +1,113 @@
+import type { UserOptions } from "jspdf-autotable";
+import { DIAS_DIETA, MEDIDAS_TXT, MOMENTOS_DIETA, lineaItem, type ComidaDieta } from "@/lib/dieta";
+
+// Genera y descarga el PDF de la dieta en el navegador (hoja horizontal, un cuadro por tiempo de comida).
+// Las librerías se cargan solo al descargar, para no hacer más pesada la página.
+export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, info: { cliente: string; fecha: string }) {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
+  const W = doc.internal.pageSize.getWidth();
+  const H = doc.internal.pageSize.getHeight();
+  const M = 24;
+  const ancho = W - 2 * M;
+
+  const columnas = [...DIAS_DIETA.filter((d) => dias[d]?.length), ...Object.keys(dias).filter((d) => !DIAS_DIETA.includes(d) && dias[d]?.length)];
+  if (!columnas.length) throw new Error("La dieta no tiene comidas.");
+  const colW = ancho / columnas.length;
+
+  const VERDE: [number, number, number] = [4, 120, 87];
+  const CLARO: [number, number, number] = [209, 250, 229];
+  const GRIS: [number, number, number] = [150, 150, 150];
+  const TOPE = M + 22 + 18 + 8; // espacio que ocupan el título y los días en cada página
+
+  // Título y encabezado de días, una sola vez por página.
+  const paginas = new Set<number>();
+  const encabezado = (n: number) => {
+    if (paginas.has(n)) return;
+    paginas.add(n);
+    doc.setPage(n);
+    doc.setFillColor(...VERDE);
+    doc.rect(M, M, ancho, 22, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.text("Menú semanal", M + ancho / 2, M + 15, { align: "center" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.text(`${info.cliente} · ${info.fecha}`, M + ancho - 8, M + 14, { align: "right" });
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "bold");
+    columnas.forEach((d, i) => {
+      doc.setFillColor(...CLARO);
+      doc.setDrawColor(...GRIS);
+      doc.setLineWidth(0.4);
+      doc.rect(M + i * colW, M + 22, colW, 18, "FD");
+      doc.setTextColor(30, 30, 30);
+      doc.text(d, M + i * colW + colW / 2, M + 22 + 12, { align: "center" });
+    });
+  };
+
+  const ultimoY = () => (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY;
+
+  MOMENTOS_DIETA.forEach((momento, mi) => {
+    const celdas = columnas.map((d) => dias[d].find((c) => c.momento === momento) ?? dias[d][mi]);
+    const hayNombres = celdas.some((c) => c?.nombre);
+
+    const textoItems = (c?: ComidaDieta) => {
+      if (!c) return "";
+      if (!c.grupos?.length) return c.detalle ?? ""; // dietas guardadas antes de este formato
+      return c.grupos.flatMap((g) => [...(g.titulo ? [`${g.titulo}:`] : []), ...g.items.map((it) => `- ${lineaItem(it)}`)]).join("\n");
+    };
+
+    const body = [
+      ...(hayNombres
+        ? [celdas.map((c) => ({ content: c?.nombre ?? "", styles: { fontStyle: "bold" as const, lineWidth: { top: 0.4, right: 0.4, bottom: 0, left: 0.4 }, cellPadding: { top: 4, right: 4, bottom: 0, left: 4 } } }))]
+        : []),
+      celdas.map((c) => ({ content: textoItems(c), styles: { lineWidth: hayNombres ? { top: 0, right: 0.4, bottom: 0.4, left: 0.4 } : 0.4 } })),
+    ];
+
+    const opciones = (y: number): UserOptions => ({
+      startY: y,
+      margin: { top: TOPE, left: M, right: M, bottom: 36 },
+      tableWidth: ancho,
+      theme: "plain",
+      showHead: "firstPage",
+      head: [[{ content: momento, colSpan: columnas.length, styles: { halign: "center", fontStyle: "bold", fontSize: 9, fillColor: CLARO, textColor: [30, 30, 30], lineWidth: 0.4, lineColor: GRIS } }]],
+      body,
+      styles: { font: "helvetica", fontSize: 7.5, cellPadding: { top: 3, right: 4, bottom: 3, left: 4 }, valign: "top", overflow: "linebreak", lineColor: GRIS, textColor: [30, 30, 30] },
+      columnStyles: Object.fromEntries(columnas.map((_, i) => [i, { cellWidth: colW }])),
+      rowPageBreak: "avoid",
+      didDrawPage: (d) => encabezado(d.pageNumber),
+    });
+
+    // Se mide la tabla completa en un documento auxiliar muy alto (sin saltos de página). Si no cabe en lo que queda
+    // de la hoja, se pasa entera a la siguiente: así el título del tiempo de comida nunca queda solo al final de una página.
+    const medidor = new jsPDF({ orientation: "portrait", unit: "pt", format: [W, 6000] });
+    autoTable(medidor, { ...opciones(0), margin: { top: 0, left: M, right: M, bottom: 0 }, didDrawPage: undefined });
+    const alto = (medidor as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 0;
+
+    let y0 = ultimoY() === undefined ? TOPE : ultimoY()! + 8;
+    if (ultimoY() !== undefined && y0 + alto > H - 36 && alto < H - TOPE - 36) {
+      doc.addPage();
+      y0 = TOPE;
+    }
+    autoTable(doc, opciones(y0));
+  });
+
+  // Nota de medidas al final.
+  let y = (ultimoY() ?? TOPE) + 16;
+  if (y > H - 30) {
+    doc.addPage();
+    encabezado(doc.getNumberOfPages());
+    y = TOPE + 8;
+  }
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.setTextColor(30, 30, 30);
+  doc.text("Medidas:", M, y);
+  doc.setFont("helvetica", "normal");
+  doc.text(MEDIDAS_TXT, M + 38, y);
+
+  const archivo = `Dieta ${info.cliente} ${info.fecha}`.replace(/[^\p{L}\p{N} _.-]/gu, "").trim().replace(/\s+/g, " ");
+  doc.save(`${archivo}.pdf`);
+}

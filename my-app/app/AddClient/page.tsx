@@ -3,67 +3,10 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { BloqueSalud } from "@/components/CamposSalud";
+import { ANALISIS_VACIO, MAX_ANALISIS, SECCIONES, limpiarAnalisis, slug, type Analisis } from "@/lib/historia";
 
-type Tipo = "text" | "date" | "number" | "area" | "email" | "tel";
-type Campo = [string, Tipo?];
-type Seccion = { titulo: string; obligatoria?: boolean; campos: Campo[] };
-
-const SECCIONES: Seccion[] = [
-  {
-    titulo: "Datos generales e historia personal",
-    obligatoria: true,
-    campos: [["Nombre del paciente"], ["Fecha de nacimiento", "date"], ["Género"], ["Colonia"], ["Municipio"], ["Código postal"], ["Teléfono", "tel"], ["Correo electrónico", "email"], ["Estado civil"], ["Motivo de consulta", "area"]],
-  },
-  {
-    titulo: "Salud personal y familiar",
-    campos: [["Antecedentes personales", "area"], ["Antecedentes familiares (padres, hermanos, abuelos)", "area"], ["Cáncer (tipo)"], ["Otras enfermedades", "area"], ["Embarazos", "number"], ["Hijos", "number"], ["Cesáreas", "number"], ["Abortos", "number"], ["Alergias alimentarias", "area"]],
-  },
-  {
-    titulo: "Historia social",
-    campos: [["Dinero para alimentos en casa por día", "number"], ["Personas que viven en el hogar", "number"], ["Ocupación"], ["Cuenta con apoyo médico social"]],
-  },
-  {
-    titulo: "Experiencia dietética",
-    campos: [["Tratamientos nutricionales previos", "area"], ["Número de veces", "number"], ["Acudió con nutriólogo"], ["Tipo de tratamiento"], ["Edad de inicio", "number"], ["Resultados obtenidos", "area"]],
-  },
-  {
-    titulo: "Conocimientos, creencias y actitudes",
-    campos: [["Motivaciones para el tratamiento", "area"], ["Barreras o complicaciones esperadas", "area"], ["Alternativas", "area"], ["Importancia del cambio (1-10)", "number"], ["Disposición al cambio (1-10)", "number"], ["Expectativas de avance", "area"], ["Percepción de su estado de salud"], ["Hábitos alimenticios", "area"], ["Peso ideal", "number"], ["Conformidad con su apariencia"], ["Culpa relacionada con la comida"]],
-  },
-  {
-    titulo: "Comportamiento alimentario",
-    campos: [["Comidas al día", "number"], ["Hora de mayor apetito"], ["Comidas fuera de casa", "area"], ["Tiempo promedio de comida"], ["Percepción del apetito"], ["Saciedad"], ["Se acuesta después de comer"], ["Preferencias alimentarias", "area"], ["Aversiones alimentarias", "area"], ["Alimentos eliminados", "area"], ["Influencia del estado de ánimo"], ["Antojos menstruales"], ["Quién prepara los alimentos"], ["Sal extra"], ["Aceites y cocciones más usados", "area"]],
-  },
-  {
-    titulo: "Ingestión de alimentos y bebidas",
-    campos: [["Recordatorio 24 h: desayuno", "area"], ["Recordatorio 24 h: comida", "area"], ["Recordatorio 24 h: cena", "area"], ["Recordatorio 24 h: colaciones", "area"], ["Consumo de agua natural"], ["Frecuencia de consumo por grupos de alimentos", "area"], ["Alcohol"], ["Cafeína"], ["Tabaco"], ["Drogas"], ["Macronutrimentos y porcentaje de adecuación", "area"]],
-  },
-  {
-    titulo: "Medicamentos y suplementos",
-    campos: [["Fármacos", "area"], ["Suplementos, complementos y vitaminas", "area"], ["Anticonceptivos"], ["Lactancia"], ["Embarazo actual"], ["Climaterio o menopausia"]],
-  },
-  {
-    titulo: "Actividad física y descanso",
-    campos: [["Actividad física (tipo, frecuencia, duración)", "area"], ["Horas de sueño", "number"], ["Uso de televisión o computadora"], ["Ocupaciones en día habitual y fin de semana", "area"]],
-  },
-  {
-    titulo: "Datos bioquímicos y pruebas médicas",
-    campos: [["Parámetro"], ["Fecha de la prueba", "date"], ["Resultado"], ["Valor de referencia"], ["Interpretación", "area"]],
-  },
-  {
-    titulo: "Historial de peso y hallazgos físicos",
-    campos: [["Peso máximo (kg)", "number"], ["Peso mínimo (kg)", "number"], ["Peso habitual (kg)", "number"], ["Peso deseado (kg)", "number"], ["Cambios recientes de peso", "area"], ["Indicadores físicos (ojos, boca, uñas, piel, cabello)", "area"], ["Presión arterial"], ["Glucosa capilar"], ["Problemas gastrointestinales", "area"]],
-  },
-  {
-    titulo: "Diagnóstico e intervención nutricia",
-    campos: [["Diagnóstico nutricio / lista de problemas", "area"], ["Indicación", "area"], ["Metas establecidas", "area"], ["Temas de educación", "area"], ["Otras estrategias", "area"]],
-  },
-];
-
-const slug = (s: string) =>
-  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-
-async function guardarCliente(datos: Record<string, string>): Promise<{ contrasena?: string; error?: string }> {
+async function guardarCliente(datos: Record<string, unknown>): Promise<{ contrasena?: string; error?: string }> {
   try {
     const res = await fetch("/api/clientes", {
       method: "POST",
@@ -78,6 +21,11 @@ async function guardarCliente(datos: Record<string, string>): Promise<{ contrase
   }
 }
 
+// Deja pasar solo números en campos de teléfono.
+const soloDigitos = (e: React.FormEvent<HTMLInputElement>) => {
+  e.currentTarget.value = e.currentTarget.value.replace(/\D/g, "");
+};
+
 const inputClase =
   "w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base text-stone-900 placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20";
 
@@ -87,6 +35,12 @@ export default function AddClient() {
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const [contrasena, setContrasena] = useState("");
+  const [analisis, setAnalisis] = useState<Analisis[]>([]);
+  const [condiciones, setCondiciones] = useState<string[]>([]);
+  const [alergias, setAlergias] = useState<string[]>([]);
+  const [intolerancias, setIntolerancias] = useState<string[]>([]);
+
+  const cambiarAnalisis = (i: number, campo: keyof Analisis, valor: string) => setAnalisis((l) => l.map((a, j) => (j === i ? { ...a, [campo]: valor } : a)));
 
   async function copiar() {
     try {
@@ -100,7 +54,13 @@ export default function AddClient() {
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const datos = Object.fromEntries(new FormData(e.currentTarget).entries()) as Record<string, string>;
+    const datos: Record<string, unknown> = Object.fromEntries(new FormData(e.currentTarget).entries());
+    const limpios = limpiarAnalisis(analisis);
+    if (limpios === null) return setError("Cada análisis necesita al menos el parámetro y el resultado.");
+    if (limpios.length) datos.analisis = limpios;
+    if (condiciones.length) datos.condiciones = condiciones;
+    if (alergias.length) datos.alergias = alergias;
+    if (intolerancias.length) datos.intolerancias = intolerancias;
     setGuardando(true);
     setError("");
     const r = await guardarCliente(datos);
@@ -134,28 +94,97 @@ export default function AddClient() {
                 </span>
                 <span aria-hidden className="text-stone-500 transition group-open:rotate-180">⌄</span>
               </summary>
+              {s.analisis ? (
+                <div className="space-y-4 border-t border-stone-200 p-6">
+                  <p className="text-sm text-stone-500">Agrega cada estudio por separado (glucosa, colesterol, triglicéridos...). Es opcional.</p>
+                  {analisis.map((a, i) => (
+                    <div key={i} className="grid gap-3 rounded-xl border border-stone-200 p-4 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor={`an-par-${i}`} className="mb-1 block text-sm font-medium">Parámetro</label>
+                        <input id={`an-par-${i}`} value={a.parametro} onChange={(e) => cambiarAnalisis(i, "parametro", e.target.value)} maxLength={100} placeholder="Glucosa en ayuno" className={inputClase} />
+                      </div>
+                      <div>
+                        <label htmlFor={`an-fec-${i}`} className="mb-1 block text-sm font-medium">Fecha de la prueba</label>
+                        <input id={`an-fec-${i}`} type="date" value={a.fecha} onChange={(e) => cambiarAnalisis(i, "fecha", e.target.value)} className={inputClase} />
+                      </div>
+                      <div>
+                        <label htmlFor={`an-res-${i}`} className="mb-1 block text-sm font-medium">Resultado</label>
+                        <input id={`an-res-${i}`} value={a.resultado} onChange={(e) => cambiarAnalisis(i, "resultado", e.target.value)} maxLength={100} placeholder="105 mg/dl" className={inputClase} />
+                      </div>
+                      <div>
+                        <label htmlFor={`an-ref-${i}`} className="mb-1 block text-sm font-medium">Valor de referencia</label>
+                        <input id={`an-ref-${i}`} value={a.referencia} onChange={(e) => cambiarAnalisis(i, "referencia", e.target.value)} maxLength={100} placeholder="70 - 100 mg/dl" className={inputClase} />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label htmlFor={`an-int-${i}`} className="mb-1 block text-sm font-medium">Interpretación</label>
+                        <textarea id={`an-int-${i}`} rows={2} value={a.interpretacion} onChange={(e) => cambiarAnalisis(i, "interpretacion", e.target.value)} maxLength={500} className={inputClase} />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <button type="button" onClick={() => setAnalisis((l) => l.filter((_, j) => j !== i))} className="text-sm font-medium text-stone-500 underline-offset-4 hover:text-stone-900 hover:underline">
+                          Quitar este análisis
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {analisis.length < MAX_ANALISIS && (
+                    <button type="button" onClick={() => setAnalisis((l) => [...l, { ...ANALISIS_VACIO }])} className="rounded-xl border border-stone-200 px-4 py-2 text-sm font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
+                      + Agregar análisis
+                    </button>
+                  )}
+                </div>
+              ) : (
               <div className="grid gap-4 border-t border-stone-200 p-6 sm:grid-cols-2">
-                {s.campos.map(([etiqueta, tipo = "text"]) => {
+                {s.campos.map(([etiqueta, tipo = "text", opciones]) => {
                   const id = slug(etiqueta);
                   return (
                     <div key={id} className={tipo === "area" ? "sm:col-span-2" : ""}>
-                      <label htmlFor={id} className="mb-1 block text-sm font-medium">
+                      <label id={`${id}-etiqueta`} htmlFor={tipo === "radio" ? undefined : id} className="mb-1 block text-sm font-medium">
                         {etiqueta}
                       </label>
-                      {tipo === "area" ? (
+                      {tipo === "radio" ? (
+                        <fieldset className="flex gap-6" aria-labelledby={`${id}-etiqueta`}>
+                          {opciones?.map((o) => (
+                            <label key={o} className="flex cursor-pointer items-center gap-2 text-base">
+                              <input type="radio" name={id} value={o} className="h-4 w-4 accent-emerald-700" />
+                              {o}
+                            </label>
+                          ))}
+                        </fieldset>
+                      ) : tipo === "select" ? (
+                        <select id={id} name={id} required={s.obligatoria} defaultValue="" className={inputClase}>
+                          <option value="" disabled>Selecciona una opción</option>
+                          {opciones?.map((o) => (
+                            <option key={o} value={o}>{o}</option>
+                          ))}
+                        </select>
+                      ) : tipo === "area" ? (
                         <textarea id={id} name={id} rows={3} required={s.obligatoria} className={inputClase} />
                       ) : (
-                        <input id={id} name={id} type={tipo} required={s.obligatoria} min={tipo === "number" ? 0 : undefined} step={tipo === "number" ? "any" : undefined} className={inputClase} />
+                        <input id={id} name={id} type={tipo === "cp" ? "text" : tipo} required={s.obligatoria} inputMode={tipo === "tel" || tipo === "cp" ? "numeric" : undefined} pattern={tipo === "tel" ? "[0-9]{10}" : tipo === "cp" ? "[0-9]{5}" : undefined} maxLength={tipo === "tel" ? 10 : tipo === "cp" ? 5 : undefined} title={tipo === "tel" ? "10 dígitos, solo números" : tipo === "cp" ? "5 dígitos, solo números" : undefined} onInput={tipo === "tel" || tipo === "cp" ? soloDigitos : undefined} min={tipo === "number" ? 0 : undefined} step={tipo === "number" ? "any" : undefined} className={inputClase} />
                       )}
                     </div>
                   );
                 })}
               </div>
+              )}
+              {s.estructurado && (
+                <div className="border-t border-stone-200 p-6">
+                  <BloqueSalud
+                    prefijo="alta"
+                    condiciones={condiciones}
+                    alergias={alergias}
+                    intolerancias={intolerancias}
+                    onCondiciones={setCondiciones}
+                    onAlergias={setAlergias}
+                    onIntolerancias={setIntolerancias}
+                  />
+                </div>
+              )}
             </details>
           ))}
 
           {error && (
-            <p role="alert" className="rounded-xl bg-orange-50 px-4 py-3 text-sm">
+            <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">
               {error}
             </p>
           )}
@@ -177,7 +206,7 @@ export default function AddClient() {
             <h2 id="titulo-clave" className="text-xl font-semibold">Cliente agregado</h2>
             <p className="mt-2 text-stone-500">Esta es la contraseña temporal del cliente. Dísala para su primer ingreso; después deberá crear una propia.</p>
             <p className="mt-4 select-all rounded-xl bg-emerald-50 px-4 py-4 text-center font-mono text-2xl tracking-widest">{contrasena}</p>
-            <p className="mt-3 rounded-xl bg-orange-50 px-4 py-3 text-sm">No podrás volver a verla. Vence en 48 horas si el cliente no entra.</p>
+            <p className="mt-3 rounded-xl bg-orange-50 px-4 py-3 text-sm">Podrás consultarla de nuevo desde tu lista de clientes mientras el cliente sea nuevo y no haya creado la suya. Vence en 48 horas.</p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row">
               <button onClick={copiar} className="rounded-xl border border-stone-200 px-4 py-3 text-base font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
                 Copiar

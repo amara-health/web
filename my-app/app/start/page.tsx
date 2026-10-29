@@ -2,30 +2,59 @@
 
 import { useEffect, useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 
 type Modo = "login" | "registro";
 
-// TODO: reemplazar por Supabase Auth (signInWithPassword) y consultar el rol.
-async function iniciarSesion(
-  rol: "cliente" | "nutriologo",
-  correo: string,
-  contrasena: string
-): Promise<boolean> {
-  console.log("login", rol, correo, contrasena.length);
-  return false;
+// Inicia sesión y comprueba que la cuenta sea del rol que usó el formulario.
+// Si no coincide, se cierra la sesión y se devuelve el mismo error genérico (no revela qué cuentas existen).
+async function iniciarSesion(rol: "cliente" | "nutriologo", correo: string, contrasena: string): Promise<string | null> {
+  const supabase = createClient();
+  const { data, error } = await supabase.auth.signInWithPassword({ email: correo.trim().toLowerCase(), password: contrasena });
+  if (error || !data.user) return null;
+  const { data: perfil } = await supabase.from("perfiles").select("rol, debe_cambiar_contrasena").eq("id", data.user.id).maybeSingle();
+  if (perfil?.rol !== rol) {
+    await supabase.auth.signOut();
+    return null;
+  }
+  // Devuelve la ruta destino: un cliente con contraseña temporal va primero a crear la suya.
+  if (rol === "cliente") return perfil.debe_cambiar_contrasena ? "/cambiar-contrasena" : "/HomeClient";
+  return "/HomeNutri";
 }
 
-// TODO: reemplazar por una llamada a tu ruta de API que guarde en Supabase.
-async function registrarNutriologo(datos: Record<string, string>): Promise<boolean> {
-  console.log("registro", datos);
-  return true;
+async function registrarNutriologo(datos: Record<string, string>): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/nutriologos/registro", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        codigo: datos.codigo,
+        nombre: datos.nombre,
+        apellido: datos.apellido,
+        celular: datos.celular,
+        correo: datos.correo,
+        contrasena: datos.contrasena,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: json.error ?? "No pudimos completar el registro. Inténtalo de nuevo." };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "No pudimos completar el registro. Revisa tu conexión e inténtalo de nuevo." };
+  }
 }
+
+// Deja pasar solo números en campos de teléfono.
+const soloDigitos = (e: React.FormEvent<HTMLInputElement>) => {
+  e.currentTarget.value = e.currentTarget.value.replace(/\D/g, "");
+};
 
 const inputClase =
   "w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base text-stone-900 placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20";
 const botonPrincipal =
   "w-full rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 disabled:opacity-60";
 
+// "id" debe ser único en toda la página; "name" es la clave que se lee del formulario.
 function Campo({
   id,
   etiqueta,
@@ -36,7 +65,7 @@ function Campo({
       <label htmlFor={id} className="mb-1 block text-sm font-medium text-stone-900">
         {etiqueta}
       </label>
-      <input id={id} name={id} className={inputClase} {...props} />
+      <input id={id} className={inputClase} {...props} name={props.name ?? id.replace(/^(cliente|nutri|registro)-/, "")} />
     </div>
   );
 }
@@ -63,6 +92,12 @@ export default function Start() {
     return () => clearTimeout(t);
   }, [aviso]);
 
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("motivo") === "vencida") {
+      setErrorCliente("Tu contraseña temporal venció. Pide una nueva a tu nutriólogo.");
+    }
+  }, []);
+
   function abrirModal() {
     setModo("login");
     setErrorNutri("");
@@ -77,9 +112,10 @@ export default function Start() {
     const f = new FormData(e.currentTarget);
     setCargando(true);
     setErrorCliente("");
-    const ok = await iniciarSesion("cliente", String(f.get("correo")), String(f.get("contrasena")));
+    const destino = await iniciarSesion("cliente", String(f.get("correo")), String(f.get("contrasena")));
     setCargando(false);
-    if (ok) router.push("/HomeClient");
+    // Navegación completa: así el proxy lee las cookies de sesión recién creadas y no se reutiliza una redirección guardada en caché.
+    if (destino) window.location.assign(destino);
     else setErrorCliente("El correo o la contraseña no son correctos. Revisa los datos e inténtalo de nuevo.");
   }
 
@@ -88,9 +124,10 @@ export default function Start() {
     const f = new FormData(e.currentTarget);
     setCargando(true);
     setErrorNutri("");
-    const ok = await iniciarSesion("nutriologo", String(f.get("correo")), String(f.get("contrasena")));
+    const destino = await iniciarSesion("nutriologo", String(f.get("correo")), String(f.get("contrasena")));
     setCargando(false);
-    if (ok) router.push("/HomeNutri");
+    // Navegación completa: así el proxy lee las cookies de sesión recién creadas y no se reutiliza una redirección guardada en caché.
+    if (destino) window.location.assign(destino);
     else setErrorNutri("El correo o la contraseña no son correctos. Revisa los datos e inténtalo de nuevo.");
   }
 
@@ -103,13 +140,13 @@ export default function Start() {
     }
     setErrorNutri("");
     setCargando(true);
-    const ok = await registrarNutriologo(Object.fromEntries(f.entries()) as Record<string, string>);
+    const r = await registrarNutriologo(Object.fromEntries(f.entries()) as Record<string, string>);
     setCargando(false);
-    if (ok) {
+    if (r.ok) {
       setModo("login");
-      setAviso("Nutriólogo registrado");
+      setAviso("Nutriólogo registrado. Ya puedes iniciar sesión.");
     } else {
-      setErrorNutri("No pudimos completar el registro. Inténtalo de nuevo.");
+      setErrorNutri(r.error ?? "No pudimos completar el registro. Inténtalo de nuevo.");
     }
   }
 
@@ -143,10 +180,10 @@ export default function Start() {
             className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"
           >
             <h2 className="text-xl font-semibold">Iniciar sesión</h2>
-            <Campo id="correo" etiqueta="Correo electrónico" type="email" required autoComplete="email" placeholder="tucorreo@ejemplo.com" />
-            <Campo id="contrasena" etiqueta="Contraseña" type="password" required autoComplete="current-password" />
+            <Campo id="cliente-correo" etiqueta="Correo electrónico" type="email" required autoComplete="email" placeholder="tucorreo@ejemplo.com" />
+            <Campo id="cliente-contrasena" etiqueta="Contraseña" type="password" required autoComplete="current-password" />
             {errorCliente && (
-              <p role="alert" className="rounded-xl bg-orange-50 px-4 py-3 text-sm text-stone-900">
+              <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">
                 {errorCliente}
               </p>
             )}
@@ -224,11 +261,11 @@ export default function Start() {
             </div>
 
             {modo === "login" ? (
-              <form onSubmit={enviarNutriLogin} className="space-y-4">
-                <Campo id="correo" etiqueta="Correo electrónico" type="email" required autoComplete="email" />
-                <Campo id="contrasena" etiqueta="Contraseña" type="password" required autoComplete="current-password" />
+              <form key="nutri-login" onSubmit={enviarNutriLogin} className="space-y-4">
+                <Campo id="nutri-correo" etiqueta="Correo electrónico" type="email" required autoComplete="email" />
+                <Campo id="nutri-contrasena" etiqueta="Contraseña" type="password" required autoComplete="current-password" />
                 {errorNutri && (
-                  <p role="alert" className="rounded-xl bg-orange-50 px-4 py-3 text-sm">
+                  <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">
                     {errorNutri}
                   </p>
                 )}
@@ -247,17 +284,18 @@ export default function Start() {
                 </button>
               </form>
             ) : (
-              <form onSubmit={enviarRegistro} className="space-y-4">
+              <form key="nutri-registro" onSubmit={enviarRegistro} className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Campo id="nombre" etiqueta="Nombre" required autoComplete="given-name" />
-                  <Campo id="apellido" etiqueta="Apellido" required autoComplete="family-name" />
+                  <Campo id="registro-nombre" etiqueta="Nombre" required autoComplete="given-name" />
+                  <Campo id="registro-apellido" etiqueta="Apellido" required autoComplete="family-name" />
                 </div>
-                <Campo id="celular" etiqueta="Celular" type="tel" required autoComplete="tel" />
-                <Campo id="correo" etiqueta="Correo electrónico" type="email" required autoComplete="email" />
-                <Campo id="contrasena" etiqueta="Contraseña" type="password" required minLength={8} autoComplete="new-password" />
-                <Campo id="confirmar" etiqueta="Confirmar contraseña" type="password" required minLength={8} autoComplete="new-password" />
+                <Campo id="registro-celular" etiqueta="Celular" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} title="10 dígitos, solo números" onInput={soloDigitos} required autoComplete="tel" />
+                <Campo id="registro-correo" etiqueta="Correo electrónico" type="email" required autoComplete="email" />
+                <Campo id="registro-contrasena" etiqueta="Contraseña" type="password" required minLength={10} autoComplete="new-password" />
+                <Campo id="registro-confirmar" etiqueta="Confirmar contraseña" type="password" required minLength={10} autoComplete="new-password" />
+                <Campo id="registro-codigo" etiqueta="Código de registro" type="password" required autoComplete="off" />
                 {errorNutri && (
-                  <p role="alert" className="rounded-xl bg-orange-50 px-4 py-3 text-sm">
+                  <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">
                     {errorNutri}
                   </p>
                 )}

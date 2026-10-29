@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 
 const REGLAS: [string, (p: string) => boolean][] = [
   ["Al menos 10 caracteres", (p) => p.length >= 10],
@@ -18,6 +19,7 @@ export default function CambiarContrasena() {
   const [nueva, setNueva] = useState("");
   const [confirmar, setConfirmar] = useState("");
   const [ver, setVer] = useState(false);
+  const [verConfirmar, setVerConfirmar] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
 
@@ -30,6 +32,9 @@ export default function CambiarContrasena() {
     setEnviando(true);
     setError("");
     try {
+      // El correo se lee antes del cambio, por si la sesión se cierra después.
+      const { data: usuario } = await createClient().auth.getUser();
+      const correo = usuario.user?.email ?? "";
       const res = await fetch("/api/auth/cambiar-contrasena", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -37,7 +42,18 @@ export default function CambiarContrasena() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "No pudimos cambiar la contraseña. Inténtalo de nuevo.");
+      // Al cambiar la contraseña desde el servidor, Supabase puede cerrar la sesión. Se vuelve a iniciar con la contraseña nueva.
+      const supabase = createClient();
+      const { data: sesion } = await supabase.auth.getSession();
+      if (!sesion.session && correo) {
+        const { error: errIn } = await supabase.auth.signInWithPassword({ email: correo, password: nueva });
+        if (errIn) {
+          router.replace("/start");
+          return;
+        }
+      }
       router.replace("/HomeClient");
+      router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No pudimos cambiar la contraseña. Inténtalo de nuevo.");
       setEnviando(false);
@@ -76,11 +92,16 @@ export default function CambiarContrasena() {
 
           <div>
             <label htmlFor="confirmar" className="mb-1 block text-sm font-medium">Confirmar contraseña</label>
-            <input id="confirmar" type={ver ? "text" : "password"} value={confirmar} onChange={(e) => setConfirmar(e.target.value)} autoComplete="new-password" required className={inputClase} />
-            {confirmar && !coincide && <p className="mt-1 text-sm text-stone-500">Las contraseñas no coinciden todavía.</p>}
+            <div className="relative">
+              <input id="confirmar" type={verConfirmar ? "text" : "password"} value={confirmar} onChange={(e) => setConfirmar(e.target.value)} autoComplete="new-password" required className={`${inputClase} pr-24`} />
+              <button type="button" onClick={() => setVerConfirmar((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-medium text-emerald-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
+                {verConfirmar ? "Ocultar" : "Mostrar"}
+              </button>
+            </div>
+            {confirmar && !coincide && <p role="alert" className="mt-1 text-sm text-red-500">Las contraseñas no coinciden todavía.</p>}
           </div>
 
-          {error && <p role="alert" className="rounded-xl bg-orange-50 px-4 py-3 text-sm">{error}</p>}
+          {error && <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">{error}</p>}
 
           <button type="submit" disabled={!cumple || !coincide || enviando} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 disabled:opacity-50">
             {enviando ? "Guardando..." : "Guardar contraseña"}
