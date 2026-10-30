@@ -39,6 +39,7 @@ export default function AddClient() {
   const [condiciones, setCondiciones] = useState<string[]>([]);
   const [alergias, setAlergias] = useState<string[]>([]);
   const [intolerancias, setIntolerancias] = useState<string[]>([]);
+  const [version, setVersion] = useState(0); // cambia al terminar un alta: fuerza un formulario nuevo y vacío
 
   const cambiarAnalisis = (i: number, campo: keyof Analisis, valor: string) => setAnalisis((l) => l.map((a, j) => (j === i ? { ...a, [campo]: valor } : a)));
 
@@ -50,6 +51,19 @@ export default function AddClient() {
     } catch {
       setAviso("No se pudo copiar; anótala manualmente");
     }
+  }
+
+  // Deja la pantalla lista para un cliente nuevo antes de salir (Next puede conservar el estado de esta página al volver).
+  function terminar() {
+    setContrasena("");
+    setAnalisis([]);
+    setCondiciones([]);
+    setAlergias([]);
+    setIntolerancias([]);
+    setError("");
+    setAviso("");
+    setVersion((v) => v + 1);
+    router.push("/HomeNutri");
   }
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
@@ -84,7 +98,7 @@ export default function AddClient() {
         <h1 className="text-3xl font-semibold">Nuevo cliente</h1>
         <p className="mt-1 text-stone-500">Solo los datos generales son obligatorios. El resto puedes completarlo ahora o en una cita posterior.</p>
 
-        <form onSubmit={enviar} className="mt-8 space-y-4">
+        <form key={version} onSubmit={enviar} className="mt-8 space-y-4">
           {SECCIONES.map((s, i) => (
             <details key={s.titulo} open={i === 0} className="group rounded-2xl border border-stone-200 bg-white shadow-sm">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-6 py-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
@@ -211,7 +225,7 @@ export default function AddClient() {
               <button onClick={copiar} className="rounded-xl border border-stone-200 px-4 py-3 text-base font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
                 Copiar
               </button>
-              <button onClick={() => router.push("/HomeNutri")} className="flex-1 rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2">
+              <button onClick={terminar} className="flex-1 rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2">
                 Ya la anoté, continuar
               </button>
             </div>

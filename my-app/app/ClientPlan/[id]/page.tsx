@@ -12,13 +12,14 @@ import { detalleDe, type ComidaDieta, type DietaGen } from "@/lib/dieta";
 import { estructuradosDe } from "@/lib/historia";
 import { revisarAlergias, type AlertaAlergia } from "@/lib/alergias";
 import { BloqueSalud } from "@/components/CamposSalud";
+import { seccionesDe, type Ficha } from "@/lib/ficha";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
 import { ACTIVIDADES, KCAL_MAX, KCAL_MIN, MACROS_POR_OBJETIVO, OBJETIVOS, calcularKcal, gramosDe, macrosValidos, type ActividadId, type ObjetivoId } from "@/lib/calorias";
 
-type Modal = null | "info" | "cita" | "dieta" | "asignada" | "progreso";
+type Modal = null | "info" | "historia" | "cita" | "dieta" | "asignada" | "progreso";
 type Cliente = {
   id: string; nombre: string; apellido: string; correo: string; telefono: string; fecha_nacimiento: string;
-  genero: string; estado_civil: string; motivo_consulta: string; estatus: string; edad: number; historia: Record<string, unknown> | null;
+  genero: string; estado_civil: string; motivo_consulta: string; estatus: string; edad: number; colonia: string; municipio: string; codigo_postal: string; historia: Record<string, unknown> | null;
 };
 type Dieta = { id: string; nombre: string; estado: string; asignada_en: string };
 
@@ -104,7 +105,7 @@ function ClientPlanContenido() {
     const [c, d, m] = await Promise.all([
       supabase
         .from("clientes_v")
-        .select("id, nombre, apellido, correo, telefono, fecha_nacimiento, genero, estado_civil, motivo_consulta, estatus, edad, historia")
+        .select("id, nombre, apellido, correo, telefono, fecha_nacimiento, genero, estado_civil, motivo_consulta, estatus, edad, colonia, municipio, codigo_postal, historia")
         .eq("id", id)
         .maybeSingle(),
       supabase.from("dietas").select("id, nombre, estado, asignada_en").eq("cliente_id", id).order("asignada_en", { ascending: false }),
@@ -447,7 +448,7 @@ function ClientPlanContenido() {
           )}
           {errorCarga && <p role="alert" className="mt-3 rounded-xl bg-red-50 text-red-500 px-4 py-2 text-sm">{errorCarga}</p>}
           <div className="mt-5 flex flex-wrap gap-2">
-            {([["info", "Información"], ["cita", "Nueva cita"], ["progreso", "Progreso"]] as const).map(([k, t]) => (
+            {([["info", "Información"], ["historia", "Historia clínica"], ["cita", "Nueva cita"], ["progreso", "Progreso"]] as const).map(([k, t]) => (
               <button key={k} onClick={() => abrir(k)} className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-emerald-700">
                 {t}
               </button>
@@ -488,6 +489,54 @@ function ClientPlanContenido() {
 
       {aviso && (
         <div role="status" className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-xl bg-stone-900 px-5 py-3 text-sm font-medium text-white shadow-lg">{aviso}</div>
+      )}
+
+      {modal === "historia" && (
+        <Ventana titulo={`Historia clínica de ${cliente.nombre}`.trim()} onClose={cerrar}>
+          <p className="mb-4 text-sm text-stone-500">Todo lo que se registró al dar de alta al cliente. Para corregir sus datos básicos o su información de salud, usa el botón Información.</p>
+          <div className="space-y-5">
+            {seccionesDe(cliente as unknown as Ficha).map((sec) => (
+              <section key={sec.titulo}>
+                <h3 className="border-b border-stone-200 pb-1 text-lg font-semibold text-emerald-700">{sec.titulo}</h3>
+                {sec.campos.length > 0 && (
+                  <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                    {sec.campos.map(([etiqueta, valor]) => (
+                      <div key={etiqueta}>
+                        <dt className="text-sm text-stone-500">{etiqueta}</dt>
+                        <dd className="mt-0.5 whitespace-pre-line">{valor}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {sec.etiquetas?.map((e) => (
+                  <div key={e.titulo} className="mt-3">
+                    <p className="text-sm text-stone-500">{e.titulo}</p>
+                    <ul className="mt-1 flex flex-wrap gap-2">
+                      {e.valores.map((v) => (
+                        <li key={v} className="rounded-full bg-emerald-50 px-3 py-1 text-sm">{v}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+                {sec.analisis && sec.analisis.length > 0 && (
+                  <ul className="mt-3 space-y-2">
+                    {sec.analisis.map((a, i) => (
+                      <li key={i} className="rounded-xl bg-emerald-50 p-3">
+                        <p className="font-semibold">{a.parametro}</p>
+                        <p className="mt-0.5 text-sm">
+                          {a.resultado}
+                          {a.referencia && <span className="text-stone-500"> · referencia: {a.referencia}</span>}
+                        </p>
+                        {a.fecha && <p className="text-sm text-stone-500">{new Date(`${a.fecha}T00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" })}</p>}
+                        {a.interpretacion && <p className="mt-1 text-sm text-stone-500">{a.interpretacion}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ))}
+          </div>
+        </Ventana>
       )}
 
       {modal === "info" && (
