@@ -132,7 +132,7 @@ export default function HomeClient() {
     setAhora(new Date());
     let activo = true;
     (async () => {
-      // Las políticas de seguridad (RLS) hacen que solo lleguen los datos de este cliente.
+      // Las políticas de seguridad (RLS) hacen que solo lleguen los datos de este paciente.
       const [c, d, ci, m, n] = await Promise.all([
         supabase.from("clientes_v").select("nombre, apellido, motivo_consulta").maybeSingle(),
         supabase.from("dietas").select("id, nombre, estado, asignada_en, nutriologo_nombre, contenido").order("asignada_en", { ascending: false }),
@@ -167,7 +167,7 @@ export default function HomeClient() {
     };
   }, [supabase]);
 
-  // El PDF se genera en el navegador con la dieta que el cliente ya tiene cargada.
+  // El PDF se genera en el navegador con la dieta que el paciente ya tiene cargada.
   async function descargarPdf(d: Dieta) {
     setErrorPdf("");
     setBajandoPdf(d.id);
@@ -186,7 +186,7 @@ export default function HomeClient() {
     setDatos(false);
   };
   const activa = dietas.find((d) => d.activa);
-  const proxima = ahora ? citas.find((c) => c.estado === "programada" && c.cuando >= ahora) : undefined;
+  const proxima = ahora ? citas.find((c) => (c.estado === "programada" || c.estado === "en_proceso") && c.cuando >= ahora) : undefined;
   const anteriores = ahora ? citas.filter((c) => c !== proxima && (c.cuando < ahora || c.estado !== "programada")).reverse() : [];
   const metricas = construirMetricas(inicio, actual);
 
@@ -300,7 +300,7 @@ export default function HomeClient() {
                   <p className="text-sm text-stone-500">
                     {nutriologo || "Tu nutriólogo"}
                     {c.estado === "cancelada" && " · cancelada"}
-                    {c.estado === "realizada" && " · realizada"}
+                    {c.estado === "concluida" && " · concluida"}{c.estado === "en_proceso" && " · en proceso"}
                   </p>
                   {c.estado !== "cancelada" && (
                     <p className="mt-1 text-sm">

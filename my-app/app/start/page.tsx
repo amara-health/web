@@ -17,7 +17,7 @@ async function iniciarSesion(rol: "cliente" | "nutriologo", correo: string, cont
     await supabase.auth.signOut();
     return null;
   }
-  // Devuelve la ruta destino: un cliente con contraseña temporal va primero a crear la suya.
+  // Devuelve la ruta destino: un paciente con contraseña temporal va primero a crear la suya.
   if (rol === "cliente") return perfil.debe_cambiar_contrasena ? "/cambiar-contrasena" : "/HomeClient";
   return "/HomeNutri";
 }

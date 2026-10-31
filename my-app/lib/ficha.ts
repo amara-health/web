@@ -1,6 +1,6 @@
 import { SECCIONES, analisisDe, estructuradosDe, slug, type Analisis } from "@/lib/historia";
 
-// Toda la ficha del cliente organizada por secciones (solo los datos que sí se llenaron). La usan la vista del cliente y la del nutriólogo.
+// Toda la ficha del paciente organizada por secciones (solo los datos que sí se llenaron). La usan la vista del paciente y la del nutriólogo.
 export type Ficha = {
   nombre: string; apellido: string; fecha_nacimiento: string; edad: number; genero: string; estado_civil: string; telefono: string; correo: string;
   colonia: string; municipio: string; codigo_postal: string; motivo_consulta: string; historia: Record<string, unknown> | null;
@@ -47,3 +47,4 @@ export function seccionesDe(f: Ficha): Seccion[] {
     .filter((s) => s.campos.length || s.analisis?.length || s.etiquetas?.length);
   return [generales, ...resto];
 }
+

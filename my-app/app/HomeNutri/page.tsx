@@ -7,24 +7,27 @@ import { createClient } from "@/lib/supabase/client";
 import Ventana from "@/components/Ventana";
 
 const FRASES = [
-  "Bienvenido de nuevo. Tus clientes cuentan contigo hoy.",
+  "Bienvenido de nuevo. Tus pacientes cuentan contigo hoy.",
   "Cada consulta es una oportunidad de cambiar un hábito.",
   "Un buen plan empieza con escuchar bien. Buen día.",
-  "El progreso de tus clientes también es tu trabajo bien hecho.",
+  "El progreso de tus pacientes también es tu trabajo bien hecho.",
   "Qué gusto verte. Revisemos cómo viene la agenda.",
 ];
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const SEMANA = ["L", "M", "X", "J", "V", "S", "D"];
 
-type Cliente = { id: string; nombre: string; apellido: string; correo: string; estatus: string };
 const capitalizar = (t: string) => (t ? t.charAt(0).toLocaleUpperCase("es-MX") + t.slice(1).toLocaleLowerCase("es-MX") : t);
 const nombreCompleto = (c: { nombre: string; apellido?: string | null }) => `${c.nombre} ${c.apellido ?? ""}`.trim();
-type Cita = { id: string; fecha: string; hora: string; cliente: string; estado: string; monto: number | null; pagado: boolean; metodo: string | null };
+type Cita = { id: string; pacienteId: string; fecha: string; hora: string; cliente: string; estado: string; monto: number | null; pagado: boolean; metodo: string | null };
 const METODOS = [["efectivo", "Efectivo"], ["transferencia", "Transferencia"], ["tarjeta", "Tarjeta"]] as const;
+const Palomita = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Cita concluida">
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+);
 const dinero = (n: number) => n.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 type Perfil = { nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; link_cobro: string | null };
-type Acceso = { debe: boolean; vigente: boolean; vence: string | null };
-type FilaCita = { id: string; fecha_hora: string; estado: string; monto: number | null; pago_estado: string; pago_metodo: string | null; clientes: { nombre: string; apellido: string } | { nombre: string; apellido: string }[] | null };
+type FilaCita = { id: string; cliente_id: string; fecha_hora: string; estado: string; monto: number | null; pago_estado: string; pago_metodo: string | null; clientes: { nombre: string; apellido: string } | { nombre: string; apellido: string }[] | null };
 
 const claveDia = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const hora = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -33,6 +36,7 @@ export default function HomeNutri() {
   const router = useRouter();
   const [supabase] = useState(() => createClient());
   const [hoy, setHoy] = useState<Date | null>(null);
+  const [ahora, setAhora] = useState<Date | null>(null); // se actualiza cada minuto para marcar la cita "Siguiente"
   const [frase, setFrase] = useState("");
   const [menu, setMenu] = useState(false);
   const [perfilAbierto, setPerfilAbierto] = useState(false);
@@ -41,7 +45,7 @@ export default function HomeNutri() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [perfil, setPerfil] = useState<Perfil | null>(null);
-  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [totalPacientes, setTotalPacientes] = useState(0);
   const [citas, setCitas] = useState<Cita[]>([]);
 
   // Pago de una cita: el nutriólogo captura el monto y el método cada vez.
@@ -56,90 +60,6 @@ export default function HomeNutri() {
   const [msgLink, setMsgLink] = useState("");
   const [errorLink, setErrorLink] = useState("");
 
-  // Cliente nuevo: modal con su contraseña temporal (cifrada en el servidor) y su estado de acceso.
-  const [nuevoSel, setNuevoSel] = useState<Cliente | null>(null);
-  const [acceso, setAcceso] = useState<Acceso | null>(null);
-  const [cargandoAcceso, setCargandoAcceso] = useState(false);
-  const [clave, setClave] = useState("");
-  const [vencimiento, setVencimiento] = useState("");
-  const [mostrar, setMostrar] = useState(false);
-  const [confirmando, setConfirmando] = useState(false);
-  const [generando, setGenerando] = useState(false);
-  const [errorClave, setErrorClave] = useState("");
-  const [copiado, setCopiado] = useState(false);
-
-  const fechaHora = (s: string) => new Date(s).toLocaleString("es-MX", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-  const venceTxt = vencimiento || acceso?.vence || "";
-
-  async function abrirCliente(c: Cliente) {
-    if (c.estatus !== "nuevo") {
-      router.push(`/ClientPlan/${c.id}`);
-      return;
-    }
-    setNuevoSel(c);
-    setAcceso(null);
-    setClave("");
-    setVencimiento("");
-    setMostrar(false);
-    setConfirmando(false);
-    setErrorClave("");
-    setCopiado(false);
-    setCargandoAcceso(true);
-    const { data, error } = await supabase.rpc("estado_acceso_cliente", { p_cliente_id: c.id });
-    const fila = Array.isArray(data) ? data[0] : data;
-    if (error) console.error("estado_acceso_cliente:", error.message); // ayuda a diagnosticar (p. ej. falta la migración 005)
-    if (!error && fila) {
-      const vigente = !fila.vence || new Date(fila.vence) > new Date();
-      setAcceso({ debe: !!fila.debe_cambiar, vence: fila.vence ?? null, vigente });
-      if (fila.debe_cambiar && vigente) {
-        const res = await fetch(`/api/clientes/${c.id}/contrasena-temporal`);
-        const json = await res.json().catch(() => ({}));
-        if (res.ok) {
-          setClave(json.contrasenaTemporal);
-          setVencimiento(json.vence ?? "");
-        } else if (json.codigo !== "sin_clave") {
-          setErrorClave(json.error ?? "No se pudo recuperar la contraseña.");
-        }
-      }
-    }
-    setCargandoAcceso(false);
-  }
-
-  function cerrarNuevo() {
-    setNuevoSel(null);
-    setClave("");
-    setMostrar(false);
-  }
-
-  async function generarNueva() {
-    if (!nuevoSel) return;
-    setGenerando(true);
-    setErrorClave("");
-    try {
-      const res = await fetch(`/api/clientes/${nuevoSel.id}/contrasena-temporal`, { method: "POST" });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? "No se pudo generar la contraseña. Inténtalo de nuevo.");
-      setClave(json.contrasenaTemporal);
-      setVencimiento(json.vence);
-      setAcceso({ debe: true, vigente: true, vence: json.vence });
-      setMostrar(true);
-      setCopiado(false);
-    } catch (e) {
-      setErrorClave(e instanceof Error ? e.message : "No se pudo generar la contraseña. Inténtalo de nuevo.");
-    }
-    setConfirmando(false);
-    setGenerando(false);
-  }
-
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(clave);
-      setCopiado(true);
-    } catch {
-      setErrorClave("No se pudo copiar; anótala manualmente.");
-    }
-  }
-
   async function cerrarSesion() {
     await supabase.auth.signOut();
     router.push("/start");
@@ -149,6 +69,7 @@ export default function HomeNutri() {
   useEffect(() => {
     const ahora = new Date();
     setHoy(ahora);
+    setAhora(ahora);
     setMes(new Date(ahora.getFullYear(), ahora.getMonth(), 1));
     setDia(claveDia(ahora));
     setFrase(FRASES[Math.floor(Math.random() * FRASES.length)]);
@@ -159,18 +80,18 @@ export default function HomeNutri() {
       // Las políticas de seguridad (RLS) hacen que solo lleguen los datos de este nutriólogo.
       const [p, c, ci] = await Promise.all([
         supabase.from("perfiles").select("nombre, apellido, celular, correo, link_cobro").eq("id", user.id).maybeSingle(),
-        supabase.from("clientes").select("id, nombre, apellido, correo, estatus").order("created_at", { ascending: false }),
-        supabase.from("citas").select("id, fecha_hora, estado, monto, pago_estado, pago_metodo, clientes(nombre, apellido)").order("fecha_hora"),
+        supabase.from("clientes").select("id", { count: "exact", head: true }),
+        supabase.from("citas").select("id, cliente_id, fecha_hora, estado, monto, pago_estado, pago_metodo, clientes(nombre, apellido)").order("fecha_hora"),
       ]);
       if (!activo) return;
       if (p.error || c.error || ci.error) setError("No pudimos cargar tus datos. Recarga la página para intentarlo de nuevo.");
       setPerfil(p.data);
-      setClientes(c.data ?? []);
+      setTotalPacientes(c.count ?? 0);
       setCitas(
         ((ci.data ?? []) as unknown as FilaCita[]).map((x) => {
           const f = new Date(x.fecha_hora);
           const cl = Array.isArray(x.clientes) ? x.clientes[0] : x.clientes;
-          return { id: x.id, fecha: claveDia(f), hora: hora(f), cliente: cl ? nombreCompleto(cl) : "Cliente", estado: x.estado, monto: x.monto == null ? null : Number(x.monto), pagado: x.pago_estado === "pagado", metodo: x.pago_metodo };
+          return { id: x.id, pacienteId: x.cliente_id, fecha: claveDia(f), hora: hora(f), cliente: cl ? nombreCompleto(cl) : "Paciente", estado: x.estado, monto: x.monto == null ? null : Number(x.monto), pagado: x.pago_estado === "pagado", metodo: x.pago_metodo };
         })
       );
       setCargando(false);
@@ -180,16 +101,46 @@ export default function HomeNutri() {
     };
   }, [supabase]);
 
+  useEffect(() => {
+    const t = setInterval(() => setAhora(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+
   const celdas = useMemo(() => {
     if (!mes) return [];
     const inicio = (mes.getDay() + 6) % 7;
     const total = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).getDate();
     return [...Array(inicio).fill(null), ...Array.from({ length: total }, (_, i) => new Date(mes.getFullYear(), mes.getMonth(), i + 1))];
   }, [mes]);
+  const hoyClave = hoy ? claveDia(hoy) : "";
+  const citasHoy = citas.filter((c) => c.fecha === hoyClave);
+  const horaActual = ahora ? hora(ahora) : "";
+  const siguienteId = citasHoy.find((c) => c.estado === "programada" && c.hora >= horaActual)?.id;
+  const citasActivasHoy = citasHoy.filter((c) => c.estado !== "cancelada").length;
   const citasDelDia = citas.filter((c) => c.fecha === dia);
   const cobradoDelDia = citasDelDia.reduce((t, c) => t + (c.pagado ? c.monto ?? 0 : 0), 0);
   const prefijoMes = mes ? `${mes.getFullYear()}-${String(mes.getMonth() + 1).padStart(2, "0")}` : "";
   const cobradoDelMes = citas.reduce((t, c) => t + (c.pagado && c.fecha.startsWith(prefijoMes) ? c.monto ?? 0 : 0), 0);
+
+  const [iniciando, setIniciando] = useState("");
+  async function iniciarCita(c: Cita) {
+    setError("");
+    if (c.estado === "programada") {
+      // Solo una cita en proceso a la vez.
+      const otra = citas.find((x) => x.estado === "en_proceso" && x.id !== c.id);
+      if (otra) return setError(`Ya tienes una cita en proceso con ${otra.cliente}. Concluye esa cita antes de iniciar otra.`);
+      setIniciando(c.id);
+      const { error: err } = await supabase.from("citas").update({ estado: "en_proceso" }).eq("id", c.id);
+      if (err) {
+        setIniciando("");
+        return setError(err.code === "23505" ? "Ya tienes otra cita en proceso. Concluye esa cita antes de iniciar otra." : "No se pudo iniciar la cita. Inténtalo de nuevo.");
+      }
+      setCitas((cs) => cs.map((x) => (x.id === c.id ? { ...x, estado: "en_proceso" } : x)));
+    }
+    // El botón se libera al salir: Next puede conservar esta pantalla en memoria al volver con "Salir".
+    setIniciando("");
+    router.push(`/Cita/${c.id}`);
+  }
 
   async function guardarPago(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -277,6 +228,9 @@ export default function HomeNutri() {
                 <button role="menuitem" onClick={() => { setMenu(false); setLinkInput(perfil?.link_cobro ?? ""); setMsgLink(""); setErrorLink(""); setPerfilAbierto(true); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-emerald-50">
                   Perfil
                 </button>
+                <Link role="menuitem" href="/MisPacientes" onClick={() => setMenu(false)} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
+                  Mis pacientes
+                </Link>
                 <button role="menuitem" onClick={cerrarSesion} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-emerald-50">
                   Cerrar sesión
                 </button>
@@ -296,38 +250,77 @@ export default function HomeNutri() {
 
         {error && <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">{error}</p>}
 
-        <div className="grid gap-6 md:grid-cols-2">
-          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xl font-semibold">Mis clientes</h2>
-              <Link href="/AddClient" className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2">
-                Nuevo cliente
-              </Link>
+        <div className="grid gap-6 md:grid-cols-5">
+          <section className="rounded-2xl border border-stone-200 border-l-4 border-l-emerald-700 bg-white p-6 shadow-sm md:col-span-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-semibold">Citas de hoy</h2>
+                <p className="text-sm capitalize text-stone-500">{hoy ? hoy.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" }) : ""}</p>
+              </div>
+              {!cargando && (
+                <span className="rounded-full bg-emerald-50 px-4 py-1.5 text-sm font-semibold text-emerald-700">
+                  {citasActivasHoy} {citasActivasHoy === 1 ? "cita" : "citas"}
+                </span>
+              )}
             </div>
             {cargando ? (
-              <div role="status" aria-label="Cargando clientes" className="flex justify-center py-10">
+              <div role="status" aria-label="Cargando citas" className="flex justify-center py-10">
                 <div className="h-8 w-8 animate-spin rounded-full border-4 border-emerald-50 border-t-emerald-700" />
               </div>
-            ) : clientes.length ? (
-              <ul className="mt-4 divide-y divide-stone-200">
-                {clientes.map((c) => (
-                  <li key={c.id}>
-                    <button onClick={() => abrirCliente(c)} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
-                      <span>
-                        <span className="block font-semibold">{nombreCompleto(c)}</span>
-                        <span className="text-sm text-stone-500">{c.correo}</span>
-                      </span>
-                      {c.estatus === "nuevo" && <span className="rounded-full bg-orange-500/15 px-3 py-1 text-xs font-semibold text-stone-900">Cliente nuevo</span>}
-                    </button>
+            ) : citasHoy.length ? (
+              <ul className="mt-5 space-y-3">
+                {citasHoy.map((c) => (
+                  <li key={c.id} className={`flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl px-4 py-4 transition-colors hover:bg-emerald-50 hover:ring-2 hover:ring-emerald-700/40 ${c.id === siguienteId ? "bg-emerald-50 ring-2 ring-emerald-700" : "bg-stone-50"}`}>
+                    <span className="min-w-[4.5rem] text-2xl font-semibold">{c.hora}</span>
+                    <div className="min-w-0 flex-1 basis-48">
+                      <div className="flex items-center gap-2">
+                        <span className={`min-w-0 truncate text-lg font-semibold ${c.estado === "cancelada" ? "text-stone-500 line-through" : ""}`}>{c.cliente}</span>
+                        <Link
+                          href={`/ClientPlan/${c.pacienteId}`}
+                          aria-label={`Ver ficha de ${c.cliente}`}
+                          title="Ver ficha del paciente"
+                          className="shrink-0 cursor-pointer rounded-full text-stone-500 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+                        >
+                          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="10" />
+                            <path d="M12 16v-4" />
+                            <path d="M12 8h.01" />
+                          </svg>
+                        </Link>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {c.id === siguienteId && <span className="rounded-full bg-orange-500/15 px-3 py-1 text-xs font-semibold text-stone-900">Siguiente</span>}
+                        {c.estado === "en_proceso" && <span className="rounded-full bg-orange-500/15 px-3 py-1 text-xs font-semibold text-stone-900">En proceso</span>}
+                        {c.estado === "concluida" && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"><Palomita />Concluida</span>}
+                        {c.estado === "cancelada" && <span className="rounded-full bg-stone-200 px-3 py-1 text-xs font-semibold text-stone-900">Cancelada</span>}
+                        {c.estado !== "cancelada" && (
+                          <button
+                            onClick={() => { setErrorPago(""); setLinkCopiado(false); setCitaPago(c); }}
+                            className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${c.pagado ? "border-emerald-700/30 bg-emerald-50 text-emerald-700" : "border-transparent bg-orange-500/15 text-stone-900 hover:bg-orange-500/25"}`}
+                          >
+                            {c.pagado && c.monto != null ? `Pagado · ${dinero(c.monto)}` : "Registrar pago"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {(c.estado === "programada" || c.estado === "en_proceso") && (
+                      <button
+                        onClick={() => iniciarCita(c)}
+                        disabled={iniciando === c.id}
+                        className="w-full shrink-0 cursor-pointer rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-50 sm:w-auto"
+                      >
+                        {iniciando === c.id ? "Abriendo..." : c.estado === "en_proceso" ? "Continuar cita" : "Iniciar cita"}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-4 rounded-xl bg-emerald-50 p-4 text-stone-500">Aún no tienes clientes. Registra al primero con el botón Nuevo cliente.</p>
+              <p className="mt-5 rounded-xl bg-emerald-50 p-5 text-stone-500">No tienes citas hoy. Puedes agendar una desde la ficha de un paciente.</p>
             )}
           </section>
 
-          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm md:col-span-2">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-semibold">
                 {mes ? `${MESES[mes.getMonth()]} ${mes.getFullYear()}` : ""}
@@ -372,7 +365,7 @@ export default function HomeNutri() {
                       <span className="font-semibold">{c.hora}</span>
                       <span className={`flex-1 text-stone-500 ${c.estado === "cancelada" ? "line-through" : ""}`}>
                         {c.cliente}
-                        {c.estado === "realizada" && " · realizada"}
+                        {c.estado === "concluida" && <span className="inline-flex items-center gap-1 align-middle text-emerald-700"> · <Palomita />concluida</span>}{c.estado === "en_proceso" && " · en proceso"}
                         {c.estado === "cancelada" && " · cancelada"}
                       </span>
                       {c.estado !== "cancelada" && (
@@ -431,7 +424,7 @@ export default function HomeNutri() {
                     <p className="mt-2 text-xs text-stone-500">Los pagos no son reembolsables.</p>
                   </>
                 ) : (
-                  <p className="text-sm text-stone-500">Para compartir un link de cobro con tus clientes, agrégalo en tu perfil (menú → Perfil).</p>
+                  <p className="text-sm text-stone-500">Para compartir un link de cobro con tus pacientes, agrégalo en tu perfil (menú → Perfil).</p>
                 )}
               </div>
             )}
@@ -442,69 +435,6 @@ export default function HomeNutri() {
             )}
           </form>
         </Ventana>
-      )}
-
-      {nuevoSel && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-900/40 sm:items-center sm:p-4" onClick={cerrarNuevo}>
-          <div role="dialog" aria-modal="true" aria-label="Contraseña temporal" onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-6 shadow-xl sm:rounded-2xl">
-            <div className="mb-4 flex items-start justify-between">
-              <h2 className="text-xl font-semibold">Acceso de {nombreCompleto(nuevoSel)}</h2>
-              <button onClick={cerrarNuevo} aria-label="Cerrar" className="rounded-lg p-1 text-stone-500 hover:text-stone-900">✕</button>
-            </div>
-
-            {cargandoAcceso ? (
-              <div role="status" aria-label="Cargando" className="flex justify-center py-10">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-emerald-50 border-t-emerald-700" />
-              </div>
-            ) : acceso?.debe && acceso.vigente && clave ? (
-              <div>
-                <p className="text-stone-500">El cliente aún no crea su propia contraseña. Dísala para su primer ingreso; después deberá cambiarla.</p>
-                <p className="mt-4 select-all rounded-xl bg-emerald-50 px-4 py-4 text-center font-mono text-2xl tracking-widest">{mostrar ? clave : "••••••••••••"}</p>
-                {venceTxt && <p className="mt-2 text-sm text-stone-500">Vence el {fechaHora(venceTxt)}.</p>}
-                <div className="mt-4 flex gap-2">
-                  <button onClick={() => setMostrar((v) => !v)} className="flex-1 rounded-xl border border-stone-200 px-4 py-3 text-base font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
-                    {mostrar ? "Ocultar" : "Mostrar"}
-                  </button>
-                  <button onClick={copiar} className="flex-1 rounded-xl border border-stone-200 px-4 py-3 text-base font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
-                    {copiado ? "Copiada" : "Copiar"}
-                  </button>
-                </div>
-              </div>
-            ) : acceso?.debe && !acceso.vigente ? (
-              <p className="text-stone-500">La contraseña temporal venció y el cliente ya no puede usarla. Genera una nueva para dársela.</p>
-            ) : acceso?.debe ? (
-              <p className="text-stone-500">La contraseña temporal sigue vigente, pero no se guardó (se creó antes de activar esta función). Si necesitas dársela al cliente, genera una nueva.</p>
-            ) : acceso ? (
-              <p className="text-stone-500">El cliente ya creó su propia contraseña. Falta registrar sus medidas en su ficha para completar el alta.</p>
-            ) : (
-              <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">No pudimos consultar el acceso de este cliente. Inténtalo de nuevo.</p>
-            )}
-
-            {errorClave && <p role="alert" className="mt-4 rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">{errorClave}</p>}
-
-            {!cargandoAcceso && acceso?.debe && (
-              confirmando ? (
-                <div className="mt-5 rounded-xl border border-stone-200 p-4">
-                  <p className="text-sm">La contraseña actual dejará de funcionar. ¿Generar una nueva?</p>
-                  <div className="mt-3 flex gap-2">
-                    <button onClick={() => setConfirmando(false)} disabled={generando} className="rounded-xl border border-stone-200 px-4 py-2 text-sm font-semibold hover:border-emerald-700">Cancelar</button>
-                    <button onClick={generarNueva} disabled={generando} className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
-                      {generando ? "Generando..." : "Sí, generar"}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button onClick={() => setConfirmando(true)} className="mt-5 w-full rounded-xl border border-stone-200 px-4 py-3 text-base font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
-                  Generar nueva contraseña temporal
-                </button>
-              )
-            )}
-
-            <button onClick={() => router.push(`/ClientPlan/${nuevoSel.id}`)} className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2">
-              Abrir ficha del cliente
-            </button>
-          </div>
-        </div>
       )}
 
       {perfilAbierto && (
@@ -519,7 +449,7 @@ export default function HomeNutri() {
                 ["Nombre", [perfil?.nombre, perfil?.apellido].filter(Boolean).join(" ") || "—"],
                 ["Celular", perfil?.celular || "—"],
                 ["Correo electrónico", perfil?.correo || "—"],
-                ["Clientes registrados", String(clientes.length)],
+                ["Pacientes registrados", String(totalPacientes)],
               ].map(([t, v]) => (
                 <div key={t}>
                   <dt className="text-sm text-stone-500">{t}</dt>
@@ -538,7 +468,7 @@ export default function HomeNutri() {
                 onChange={(e) => setLinkInput(e.target.value)}
                 className="w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
               />
-              <p className="mt-1 text-sm text-stone-500">Pega el link de pago de tu cuenta (Stripe, Mercado Pago, tu banco...). Lo copiarás desde cada cita para compartirlo con tu cliente.</p>
+              <p className="mt-1 text-sm text-stone-500">Pega el link de pago de tu cuenta (Stripe, Mercado Pago, tu banco...). Lo copiarás desde cada cita para compartirlo con tu paciente.</p>
               {errorLink && <p role="alert" className="mt-3 rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">{errorLink}</p>}
               {msgLink && <p role="status" className="mt-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm">{msgLink}</p>}
               <button type="submit" disabled={guardandoLink} className="mt-3 w-full rounded-xl bg-emerald-700 px-5 py-3 text-base font-semibold text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 disabled:opacity-50">

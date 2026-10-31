@@ -60,9 +60,9 @@ export default function ProfileClient() {
                 <h2 className="relative text-xl font-semibold">{s.titulo}</h2>
                 <dl className="relative mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
                   {s.campos.map(([etiqueta, valor]) => (
-                    <div key={etiqueta}>
+                    <div key={etiqueta} className="min-w-0">
                       <dt className="text-sm text-stone-500">{etiqueta}</dt>
-                      <dd className="mt-0.5 text-lg">{valor}</dd>
+                      <dd className="mt-0.5 text-lg [overflow-wrap:anywhere]">{valor}</dd>
                     </div>
                   ))}
                 </dl>

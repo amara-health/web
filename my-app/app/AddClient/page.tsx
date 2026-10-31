@@ -14,7 +14,7 @@ async function guardarCliente(datos: Record<string, unknown>): Promise<{ contras
       body: JSON.stringify(datos),
     });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) return { error: json.error ?? "No pudimos guardar al cliente. Inténtalo de nuevo." };
+    if (!res.ok) return { error: json.error ?? "No pudimos guardar al paciente. Inténtalo de nuevo." };
     return { contrasena: json.contrasenaTemporal };
   } catch {
     return { error: "No pudimos conectar con el servidor. Revisa tu conexión." };
@@ -53,7 +53,7 @@ export default function AddClient() {
     }
   }
 
-  // Deja la pantalla lista para un cliente nuevo antes de salir (Next puede conservar el estado de esta página al volver).
+  // Deja la pantalla lista para un paciente nuevo antes de salir (Next puede conservar el estado de esta página al volver).
   function terminar() {
     setContrasena("");
     setAnalisis([]);
@@ -63,7 +63,7 @@ export default function AddClient() {
     setError("");
     setAviso("");
     setVersion((v) => v + 1);
-    router.push("/HomeNutri");
+    router.push("/MisPacientes");
   }
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
@@ -79,7 +79,7 @@ export default function AddClient() {
     setError("");
     const r = await guardarCliente(datos);
     setGuardando(false);
-    if (r.error || !r.contrasena) return setError(r.error ?? "No pudimos guardar al cliente. Inténtalo de nuevo.");
+    if (r.error || !r.contrasena) return setError(r.error ?? "No pudimos guardar al paciente. Inténtalo de nuevo.");
     setContrasena(r.contrasena);
   }
 
@@ -87,7 +87,7 @@ export default function AddClient() {
     <div className="min-h-screen bg-stone-50 font-sans text-base text-stone-900">
       <header className="border-b border-stone-200 bg-white">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-4">
-          <Link href="/HomeNutri" className="rounded-xl border border-stone-200 px-4 py-2 text-sm font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
+          <Link href="/MisPacientes" className="rounded-xl border border-stone-200 px-4 py-2 text-sm font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
             ← Volver
           </Link>
           <span className="text-xl font-semibold text-emerald-700">Amara</span>
@@ -95,7 +95,7 @@ export default function AddClient() {
       </header>
 
       <main className="mx-auto max-w-3xl px-5 py-8">
-        <h1 className="text-3xl font-semibold">Nuevo cliente</h1>
+        <h1 className="text-3xl font-semibold">Nuevo paciente</h1>
         <p className="mt-1 text-stone-500">Solo los datos generales son obligatorios. El resto puedes completarlo ahora o en una cita posterior.</p>
 
         <form key={version} onSubmit={enviar} className="mt-8 space-y-4">
@@ -203,7 +203,7 @@ export default function AddClient() {
             </p>
           )}
           <button type="submit" disabled={guardando} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white shadow-sm hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 disabled:opacity-60">
-            {guardando ? "Guardando..." : "Agregar cliente"}
+            {guardando ? "Guardando..." : "Agregar paciente"}
           </button>
         </form>
       </main>
@@ -217,10 +217,10 @@ export default function AddClient() {
       {contrasena && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="titulo-clave" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-            <h2 id="titulo-clave" className="text-xl font-semibold">Cliente agregado</h2>
-            <p className="mt-2 text-stone-500">Esta es la contraseña temporal del cliente. Dísala para su primer ingreso; después deberá crear una propia.</p>
+            <h2 id="titulo-clave" className="text-xl font-semibold">Paciente agregado</h2>
+            <p className="mt-2 text-stone-500">Esta es la contraseña temporal del paciente. Dísela para su primer ingreso; después deberá crear una propia.</p>
             <p className="mt-4 select-all rounded-xl bg-emerald-50 px-4 py-4 text-center font-mono text-2xl tracking-widest">{contrasena}</p>
-            <p className="mt-3 rounded-xl bg-orange-50 px-4 py-3 text-sm">Podrás consultarla de nuevo desde tu lista de clientes mientras el cliente sea nuevo y no haya creado la suya. Vence en 48 horas.</p>
+            <p className="mt-3 rounded-xl bg-orange-50 px-4 py-3 text-sm">Podrás consultarla de nuevo desde tu lista de pacientes mientras el paciente sea nuevo y no haya creado la suya. Vence en 48 horas.</p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row">
               <button onClick={copiar} className="rounded-xl border border-stone-200 px-4 py-3 text-base font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
                 Copiar

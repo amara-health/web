@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Next.js 16: este archivo se llama proxy.ts (antes middleware.ts) y va en la RAÍZ del proyecto (junto a la carpeta app y package.json), no dentro de otra carpeta.
 
-const RUTAS_NUTRIOLOGO = ["/HomeNutri", "/AddClient", "/ClientPlan"];
+const RUTAS_NUTRIOLOGO = ["/HomeNutri", "/MisPacientes", "/AddClient", "/ClientPlan", "/Cita"];
 const RUTAS_CLIENTE = ["/HomeClient", "/ProfileClient"];
 const esRuta = (ruta: string, base: string) => ruta === base || ruta.startsWith(base + "/");
 

@@ -1,6 +1,6 @@
 import type { ComidaDieta } from "@/lib/dieta";
 
-// Revisión automática: busca en el menú generado los alimentos que el cliente no debe comer (alergias e intolerancias).
+// Revisión automática: busca en el menú generado los alimentos que el paciente no debe comer (alergias e intolerancias).
 // Es una ayuda, no una garantía: reconoce palabras y familias comunes, pero no todas las variantes. La revisión final es del nutriólogo.
 export type AlertaAlergia = { dia: string; momento: string; alimento: string; motivo: string };
 

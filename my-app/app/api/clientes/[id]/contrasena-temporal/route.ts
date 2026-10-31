@@ -7,7 +7,7 @@ import { cifrar, descifrar } from "@/lib/cifrado";
 // Nunca se cachea: estas respuestas pueden incluir una contraseña.
 const responder = (cuerpo: unknown, status = 200) => NextResponse.json(cuerpo, { status, headers: { "Cache-Control": "no-store" } });
 
-// Comprueba que quien llama es el nutriólogo dueño del cliente y que el cliente sigue como nuevo.
+// Comprueba que quien llama es el nutriólogo dueño del paciente y que el paciente sigue como nuevo.
 async function clienteNuevoDelNutriologo(id: string) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -19,14 +19,14 @@ async function clienteNuevoDelNutriologo(id: string) {
     .eq("id", id)
     .eq("nutriologo_id", user.id)
     .maybeSingle();
-  if (!cliente || !cliente.user_id) return { error: responder({ error: "Cliente no encontrado" }, 404) };
+  if (!cliente || !cliente.user_id) return { error: responder({ error: "Paciente no encontrado" }, 404) };
   if (cliente.estatus !== "nuevo") {
-    return { error: responder({ error: "La contraseña temporal solo está disponible mientras el cliente es nuevo." }, 409) };
+    return { error: responder({ error: "La contraseña temporal solo está disponible mientras el paciente es nuevo." }, 409) };
   }
   return { cliente: cliente as { id: string; user_id: string; estatus: string } };
 }
 
-// Consulta el estado del acceso del cliente y, si la temporal sigue vigente, la devuelve descifrada.
+// Consulta el estado del acceso del paciente y, si la temporal sigue vigente, la devuelve descifrada.
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await clienteNuevoDelNutriologo(id);
@@ -40,7 +40,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     .eq("id", cliente.user_id)
     .maybeSingle();
 
-  if (!perfil?.debe_cambiar_contrasena) return responder({ error: "El cliente ya creó su propia contraseña.", codigo: "propia" }, 409);
+  if (!perfil?.debe_cambiar_contrasena) return responder({ error: "El paciente ya creó su propia contraseña.", codigo: "propia" }, 409);
 
   const vence = (perfil.contrasena_temporal_vence as string | null) ?? null;
   if (vence && new Date(vence) < new Date()) return responder({ error: "La contraseña temporal venció. Genera una nueva.", codigo: "vencida" }, 410);
@@ -66,8 +66,8 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const admin = createAdminClient();
   const { data: perfil } = await admin.from("perfiles").select("debe_cambiar_contrasena").eq("id", cliente.user_id).maybeSingle();
   if (!perfil?.debe_cambiar_contrasena) {
-    // El cliente ya eligió su propia contraseña: no se le sobrescribe.
-    return responder({ error: "El cliente ya creó su propia contraseña." }, 409);
+    // El paciente ya eligió su propia contraseña: no se le sobrescribe.
+    return responder({ error: "El paciente ya creó su propia contraseña." }, 409);
   }
 
   const contrasena = generarContrasena();

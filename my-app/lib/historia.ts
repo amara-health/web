@@ -47,7 +47,7 @@ export function estructuradosDe(historia: Record<string, unknown> | null | undef
   };
 }
 
-// Un análisis clínico (laboratorio u otra prueba). Un cliente puede tener varios; se guardan en historia.analisis.
+// Un análisis clínico (laboratorio u otra prueba). Un paciente puede tener varios; se guardan en historia.analisis.
 export type Analisis = { parametro: string; fecha: string; resultado: string; referencia: string; interpretacion: string };
 export const ANALISIS_VACIO: Analisis = { parametro: "", fecha: "", resultado: "", referencia: "", interpretacion: "" };
 export const MAX_ANALISIS = 30;

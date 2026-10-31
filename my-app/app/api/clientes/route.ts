@@ -10,7 +10,7 @@ const OBLIGATORIOS = [
   "codigo_postal", "telefono", "correo_electronico", "estado_civil", "motivo_de_consulta",
 ];
 
-// Registra un cliente nuevo y crea su cuenta con una contraseña temporal que se devuelve UNA sola vez.
+// Registra un paciente nuevo y crea su cuenta con una contraseña temporal que se devuelve UNA sola vez.
 export async function POST(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -50,10 +50,10 @@ export async function POST(req: Request) {
     user_metadata: { rol: "cliente", nombre: String(datos.nombre_del_paciente).trim() },
   });
   if (errCuenta || !creado?.user) {
-    console.error("Alta de cliente: no se pudo crear la cuenta:", errCuenta?.message);
+    console.error("Alta de paciente: no se pudo crear la cuenta:", errCuenta?.message);
     const yaExiste = /already|registered|exists/i.test(errCuenta?.message ?? "");
     return NextResponse.json(
-      { error: yaExiste ? "Ese correo ya está registrado." : "No se pudo crear la cuenta del cliente." },
+      { error: yaExiste ? "Ese correo ya está registrado." : "No se pudo crear la cuenta del paciente." },
       { status: yaExiste ? 409 : 500 }
     );
   }
@@ -108,12 +108,12 @@ export async function POST(req: Request) {
     .single();
 
   if (errPerfil || errCliente || !cliente) {
-    console.error("Alta de cliente: no se pudo guardar.", "perfil:", errPerfil?.message, "| cliente:", errCliente?.code, errCliente?.message);
+    console.error("Alta de paciente: no se pudo guardar.", "perfil:", errPerfil?.message, "| cliente:", errCliente?.code, errCliente?.message);
     if (cliente?.id) await supabase.from("clientes").delete().eq("id", cliente.id); // no deja fichas huérfanas
     await admin.auth.admin.deleteUser(creado.user.id); // ni cuentas huérfanas
     const duplicado = errCliente?.code === "23505";
     return NextResponse.json(
-      { error: duplicado ? "Ese correo ya está registrado." : "No se pudo guardar al cliente." },
+      { error: duplicado ? "Ese correo ya está registrado." : "No se pudo guardar al paciente." },
       { status: duplicado ? 409 : 500 }
     );
   }
