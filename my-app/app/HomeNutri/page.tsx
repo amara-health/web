@@ -115,6 +115,7 @@ export default function HomeNutri() {
   const hoyClave = hoy ? claveDia(hoy) : "";
   const citasHoy = citas.filter((c) => c.fecha === hoyClave);
   const horaActual = ahora ? hora(ahora) : "";
+  const citaEnProceso = citas.find((c) => c.estado === "en_proceso");
   const siguienteId = citasHoy.find((c) => c.estado === "programada" && c.hora >= horaActual)?.id;
   const citasActivasHoy = citasHoy.filter((c) => c.estado !== "cancelada").length;
   const citasDelDia = citas.filter((c) => c.fecha === dia);
@@ -246,6 +247,20 @@ export default function HomeNutri() {
           <div aria-hidden className="absolute bottom-4 right-24 -z-10 h-16 w-16 rotate-12 rounded-2xl bg-white/10" />
           <h1 className="text-3xl font-semibold md:text-4xl">{perfil?.nombre ? `Hola, ${capitalizar(perfil.nombre)}` : "Hola de nuevo"}</h1>
           <p className="mt-3 min-h-[3rem] max-w-xl text-lg text-emerald-50">{frase}</p>
+          {citaEnProceso && (
+            <div className="mt-5 flex flex-col gap-3 rounded-xl bg-white/15 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="min-w-0 text-base">
+                <span className="block text-sm text-emerald-50">Tienes una cita en proceso</span>
+                <span className="block truncate font-semibold">{citaEnProceso.cliente} · {citaEnProceso.hora}</span>
+              </p>
+              <button
+                onClick={() => iniciarCita(citaEnProceso)}
+                className="shrink-0 cursor-pointer rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-emerald-700 shadow-sm hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-emerald-700"
+              >
+                Continuar cita
+              </button>
+            </div>
+          )}
         </section>
 
         {error && <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">{error}</p>}
