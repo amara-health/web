@@ -2,7 +2,7 @@
 // Formato: una dieta = días -> comidas; cada comida tiene (opcionalmente) un nombre de platillo y grupos de alimentos con porción.
 export const DIAS_DIETA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 export const MOMENTOS_DIETA = ["Desayuno", "Colación 1", "Comida", "Colación 2 (Pre-entreno)", "Cena"];
-export const MOMENTOS_CON_PLATILLO = ["Desayuno", "Comida"]; // llevan nombre de platillo (y, a futuro, imagen)
+export const MOMENTOS_CON_PLATILLO = ["Desayuno", "Comida", "Cena"]; // llevan nombre de platillo (y, a futuro, imagen)
 export const MEDIDAS_TXT = "Tza 250 ml, cda 15 gr, cdita 5 gr";
 
 export type ItemDieta = { alimento: string; porcion: string };
