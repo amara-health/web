@@ -3,7 +3,7 @@ import { DIAS_DIETA, MEDIDAS_TXT, MOMENTOS_DIETA, lineaItem, type ComidaDieta } 
 
 // Genera y descarga el PDF de la dieta en el navegador (hoja horizontal, un cuadro por tiempo de comida).
 // Las librerías se cargan solo al descargar, para no hacer más pesada la página.
-export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, info: { cliente: string; fecha: string }) {
+export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, info: { cliente: string; fecha: string; meta?: { kcal: number; macros: { p: number; c: number; g: number } } }) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
   const W = doc.internal.pageSize.getWidth();
@@ -35,6 +35,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.text(`${info.cliente} · ${info.fecha}`, M + ancho - 8, M + 14, { align: "right" });
+    if (info.meta) doc.text(`Meta: ${info.meta.kcal} kcal · P ${info.meta.macros.p}% · C ${info.meta.macros.c}% · G ${info.meta.macros.g}%`, M + 8, M + 14);
     doc.setFontSize(9);
     doc.setFont("helvetica", "bold");
     columnas.forEach((d, i) => {

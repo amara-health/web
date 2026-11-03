@@ -237,7 +237,7 @@ function CitaContenido() {
     setGenerandoPdf(true);
     setError("");
     try {
-      await descargarDietaPdf(dietaGen.dias, { cliente: `${paciente.nombre} ${paciente.apellido}`.trim(), fecha: dietaGuardada.fecha });
+      await descargarDietaPdf(dietaGen.dias, { cliente: `${paciente.nombre} ${paciente.apellido}`.trim(), fecha: dietaGuardada.fecha, meta: dietaGen.meta });
     } catch {
       setError("No se pudo generar el PDF. Inténtalo de nuevo.");
     } finally {

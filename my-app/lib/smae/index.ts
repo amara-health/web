@@ -32,21 +32,64 @@ export const SUBGRUPOS: Record<SubgrupoId, { nombre: string; kcal: number; p: nu
   azucares_con_grasa: { nombre: "Azúcares con grasa", kcal: 85, p: 0, l: 5, hc: 10 },
 };
 
-export type Alimento = { id: number; grupo: SubgrupoId; alimento: string; cantidad: number; unidad: string; kcal: number; prot: number; lip: number; hc: number };
+export type Alimento = { id: number; grupo: SubgrupoId; alimento: string; cantidad: number; unidad: string; kcal: number; prot: number; lip: number; hc: number; comun: boolean };
 
 const UNIDADES_OK = /^(taza|tazas|pieza|piezas|pza|pzas|cda|cdas|cdita|cditas|gramos|gramo|g|rebanada|rebanadas|reb|lata|vaso|barra|lonja|lonjas|sobre)$/i;
 const ABREV: Record<string, string> = { taza: "tza", tazas: "tza", pieza: "pza", piezas: "pza", pza: "pza", pzas: "pza", cda: "cda", cdas: "cda", cdita: "cdita", cditas: "cdita", gramos: "gr", gramo: "gr", g: "gr", rebanada: "reb", rebanadas: "reb", reb: "reb" };
 
+const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// Alimentos que no se ofrecen nunca en un menú: botanas, vísceras, embutidos grasosos, productos de marca y dulces.
+const EXCLUIR = /tocino|longaniza|chorizo|chicharron|orejas|costill|escamol|corazon|higado|sesos|\bpata|patitas|cabeza|pancita|menudenc|molleja|ubre|lengua|tampico|salsa macha|coco de aceite|pellejo|papas (hojuelas|fritas|curly)|oblea|\bdona\b|pastel|bimbo|marinela|gansito|nugget|nuguet|salchicha|peperami|peperoni|pastrami|cheez|velveta|whiz|iguana|armadillo|avestruz|venado|faisan|jumiles|jaiba|\bsats\b|\boruga|chapulin|gusano/;
+
+// Alimentos comunes y fáciles de conseguir en México, por subgrupo. La IA elige entre estos; solo si un subgrupo se queda sin opciones
+// (por ejemplo por alergias) se usa el resto del catálogo. Las comparaciones se hacen sin acentos ni mayúsculas.
+const COMUNES: Partial<Record<SubgrupoId, RegExp>> = {
+  verduras: /^(acelga|apio crudo|brecoli|champi|chayote cocido|coliflor|col morada|crucetas|ejotes|espinaca|jitomate( bola)?$|lechuga (romana|italiana|francesa|larga|sangria)|nopal (cocido|crudo)$|pimiento (fresco|rojo|verde)|rabano|zanahoria (picada|rallada|baby)|berro|hongos crudos|calabaza de castilla|verdolaga cocida|pepinillos? crudos?)/,
+  frutas: /^(arandano fresco|blueberries$|chabacano|ciruela criolla|durazno amarillo|frambuesa|fresa rebanada|gajos de (mandarina|naranja)|guayaba|kiwi|mamey|mandarina reyna|mango (manila|petacon|criol|ataulfo)|manzana (amarilla|golden|roja|verde|washington|granny)|melon (picado|verde picado)|naranja$|naranja valenciana|papaya picada|pera$|pera (bartlett|de agua|d'anjou|mantequilla)|platano$|platano manzano|platano morado|sandia picada|toronja$|toronja en gajos|tuna roja|uva (roja|blanca|con semilla)|zapote blanco)/,
+  cereales_sin_grasa: /^(arroz (integral|precocido|salvaje) cocido|arroz cocido|avena en hojuelas|avena quaker$|bolillo( integral)?$|camote (amarillo|cocido)|cebada perla|cereal de avena|cereal sin azucar|espagueti (cocido|integral)|espaguetti (cocido|integral)|fusili cocido|galletas marias|galletas de maiz|hojuelas de (avena|7 fibras|trigo|salvado)|macarron (cocido|integral cocido)|palomitas( naturales| sin grasa)?$|pan (blanco|integral|de caja|de 7 granos|5 granos|tostado|negro|arabe integral|bagel integral|con salvado)|pasta (integral|de codito|cocida)|papa (cocida|hervida con piel|de agua|al horno)|papa de cambray|quinoa cruda|tortilla de maiz$|tortilla de maiz azul|tortilla$|tallarin cocido|crepas$)/,
+  leguminosas: /^(alubia cocida|frijol (molido|promedio cocido)|garbanzo cocido|lenteja cocida|hummus|haba seca cocida)/,
+  aoa_muy_bajo: /^(atun en agua|bacalao fresco|bistec de res|camaron (cocido|crudo)|clara de huevo|filete de (merluza|mero|pescado|res)|pechuga de (pavo|pollo)( sin piel)?$|pechuga sin piel$|pescado blanco|pollo (sin piel cocido|deshebrado)|queso cottage|trucha fresca|cuete de res|milanesa de res)/,
+  aoa_bajo: /^(arrachera de res|barbacoa$|bonito$|filete de puerco|lomo de cerdo$|molida de (cerdo|sirloin)|molida especial|muslo de pollo (crudo|con piel)|pampano$|pavo$|pechuga de pollo con piel|pescado blanco$|pulpa de (cerdo|ternera)|salmon (cocido|fresco)|sirloin$|ternera en canal|trucha$|queso (oaxaca|panela)|jamon de pavo|tofu|cuete de ternera|carne de pato)/,
+  aoa_moderado: /^(bistec de bola|carne molida$|filete de salmon|huevo (blanco cocido|cocido|entero fresco|fresco|pochado|rojo cocido)$|pierna de pollo|queso (blanco|mozzarella)|requesen|salmon en aceite|sardinas|sierra$|sierra fileteada)/,
+  aoa_alto: /^(huevo (frito|revuelto)|queso (asadero|chihuahua|cheddar|suizo)|pollo rostizado|molida popular de res|maciza de cerdo)/,
+  leche_descremada: /^(leche descremada$|leche light extra|yoghurt (bajo en grasa|light$|danone|triple o$|activia))/,
+  grasas_sin_proteina: /^(aceite (comestible|de (aguacate|canola|girasol|maiz|oliva|olivo|soya|ajonjoli|cacahuate))$|aceite de girasol 70%|aceituna (verde|negra)|aguacate (hass|verde|california|mediano)|crema (agria|natural|ligera|baja en grasa)|margarina( baja en grasa)?$|nuez de brasil|queso crema|coco fresco)/,
+};
+
+// Nombres con acentos y espacios que el OCR del libro perdió (solo los de uso común).
+const CORRECCIONES: [RegExp, string][] = [
+  [/rabano crudorebanado/i, "Rábano crudo rebanado"], [/\bplatano\b/i, "Plátano"], [/\brabano\b/i, "Rábano"], [/\bbrecoli\b/i, "Brócoli"], [/champi[nñ][oóé]n/i, "Champiñón"], [/cocidal\b/i, "cocida"], [/perlacocida/i, "perla cocida"],
+  [/\bsalmon\b/i, "Salmón"], [/\bjamon\b/i, "Jamón"], [/\bmaiz\b/i, "maíz"], [/\bpure\b/i, "Puré"], [/\bajonjoli\b/i, "ajonjolí"], [/\bmelon\b/i, "Melón"],
+  [/\barandano\b/i, "Arándano"], [/\bpampano\b/i, "Pámpano"], [/\bsandia\b/i, "Sandía"], [/\brequesen\b/i, "Requesén"], [/\bmacarron\b/i, "Macarrón"],
+  [/\bazucar\b/i, "azúcar"], [/\btallarin\b/i, "Tallarín"], [/\bcamaron\b/i, "Camarón"], [/\batun\b/i, "Atún"], [/\bdurazno\b/i, "Durazno"], [/yoghurt/i, "Yogur"],
+];
+const pulir = (n: string) => {
+  let t = n.replace(/[®©™]/g, "").replace(/\s+/g, " ").trim();
+  for (const [re, b] of CORRECCIONES) t = t.replace(re, b);
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+const parentesisRaros = (t: string) => (t.match(/\(/g)?.length ?? 0) !== (t.match(/\)/g)?.length ?? 0);
+// Nombres con palabras pegadas o letras raras que dejó el OCR.
+const PALABRAS_BUENAS = /\b(descremad[oa]s?|deshebrad[oa]|deshidratad[oa]|enlatad[oa]s?|entera|entero|enchilad[oa]|encurtid[oa]s?|concentrad[oa]|congelad[oa]s?|condensad[oa]|consome|sinhueso)\b/g;
+const NOMBRE_DUDOSO = /\d|[^A-Za-zÁÉÍÓÚáéíóúÑñÜü ,.()'%-]|\b(de|con|sin|en)[a-z]{5,}\b|[a-z]{15,}/i;
+
 // Catálogo utilizable: la porción del libro debe quedar cerca del aporte de un equivalente de su subgrupo.
 export const CATALOGO: Alimento[] = (alimentosJson as { grupo: string; alimento: string; cantidad: number; unidad: string; kcal: number; prot: number; lip: number; hc: number }[])
-  .map((a, id) => ({ id, grupo: a.grupo as SubgrupoId, alimento: a.alimento, cantidad: a.cantidad, unidad: a.unidad, kcal: a.kcal, prot: a.prot, lip: a.lip, hc: a.hc }))
+  .map((a, id) => ({ id, grupo: a.grupo as SubgrupoId, alimento: a.alimento, cantidad: a.cantidad, unidad: a.unidad, kcal: a.kcal, prot: a.prot, lip: a.lip, hc: a.hc, comun: false }))
   .filter((a) => {
     const s = SUBGRUPOS[a.grupo];
     if (!s) return false;
     // El OCR dejó algunos nombres con símbolos o letras repetidas que no son palabras reales: se descartan.
     if (/[\'"`´¿?|\\_*=<>~^]/.test(a.alimento) || /(.)\1\1|ii|uu|jj|hh|qq|ww/i.test(a.alimento)) return false;
     if (a.alimento.length < 3 || a.alimento.length > 60 || !(a.cantidad > 0) || !UNIDADES_OK.test(a.unidad.replace(/\.$/, ""))) return false;
+    if (EXCLUIR.test(sinAcentos(a.alimento))) return false;
     return Math.abs(a.kcal - s.kcal) <= Math.max(s.kcal * 0.3, 8);
+  })
+  .map((a) => {
+    const norm = sinAcentos(a.alimento);
+    const comun = !!COMUNES[a.grupo]?.test(norm) && !parentesisRaros(norm) && !NOMBRE_DUDOSO.test(norm.replace(/rabano crudorebanado/, "rabano crudo rebanado").replace(PALABRAS_BUENAS, "x"));
+    return { ...a, alimento: pulir(a.alimento), comun };
   });
 export const ALIMENTO_POR_ID = new Map(CATALOGO.map((a) => [a.id, a]));
 
