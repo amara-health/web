@@ -4,7 +4,8 @@ import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { CAMPOS_MEDIDAS, COLUMNAS_MEDIDAS, construirMetricas, type Medidas } from "@/lib/medidas";
+import { CAMPOS_MEDIDAS, COLUMNAS_MEDIDAS, COLUMNAS_OBLIGATORIAS, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
+import { CamposMedidas } from "@/components/CamposMedidas";
 import Ventana from "@/components/Ventana";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { estructuradosDe } from "@/lib/historia";
@@ -148,9 +149,8 @@ function CitaContenido() {
     e.preventDefault();
     if (!paciente) return;
     const f = new FormData(e.currentTarget);
-    const fila: Record<string, number> = {};
-    for (const [k] of CAMPOS_MEDIDAS) fila[k] = Number(f.get(k));
-    if (Object.values(fila).some((v) => Number.isNaN(v))) return setError("Revisa que todos los campos tengan un número válido.");
+    const { fila, error: errMed } = leerMedidas(f);
+    if (!fila) return setError(errMed ?? "Revisa los datos capturados.");
     setGuardando(true);
     setError("");
     const { data, error: err } = await supabase.from("medidas").insert({ cliente_id: paciente.id, tipo: inicio ? "actual" : "inicio", ...fila }).select(`tipo, ${COLUMNAS_MEDIDAS}`).single();
@@ -164,10 +164,10 @@ function CitaContenido() {
 
   // ───── Cálculos derivados ─────
   const base = actual ?? inicio;
-  const norm = (v: unknown) => (v == null || v === "" || Number.isNaN(Number(v)) ? "" : String(Number(v)));
+  const norm = (v: unknown) => (v == null || v === "" ? "" : Number.isNaN(Number(v)) ? String(v) : String(Number(v)));
   // "Datos actuales": hay cambios cuando lo escrito difiere de lo guardado; se puede avanzar solo si todo está guardado y completo.
   const medCambiado = CAMPOS_MEDIDAS.some(([k]) => norm(medForm[k]) !== norm(base?.[k]));
-  const medGuardadoCompleto = CAMPOS_MEDIDAS.every(([k]) => norm(base?.[k]) !== "");
+  const medGuardadoCompleto = COLUMNAS_OBLIGATORIAS.every((k) => norm(base?.[k]) !== ""); // solo peso, talla e IMC son obligatorios
   const metricas = construirMetricas(inicio, actual);
   const desglose = paciente
     ? desglosarKcal({ genero: paciente.genero, edad: paciente.edad, pesoKg: Number(base?.peso), tallaCm: Number(base?.talla), actividad, objetivo })
@@ -361,14 +361,7 @@ function CitaContenido() {
                 <form onSubmit={guardarMedidas} onChange={() => setMsgMedidas("")}>
                   <h3 className="mb-3 font-semibold">Datos actuales</h3>
                   {!inicio && <p className="mb-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm">Aún no hay datos de inicio: lo que guardes ahora se registrará como datos de inicio.</p>}
-                  <div className="grid grid-cols-2 gap-3">
-                    {CAMPOS_MEDIDAS.map(([k, n, u]) => (
-                      <div key={k}>
-                        <label htmlFor={`m-${k}`} className="mb-1 block text-xs font-medium text-stone-500">{n}{u && ` (${u})`}</label>
-                        <input id={`m-${k}`} name={k} type="number" step="any" min="0" required value={medForm[k] ?? ""} onChange={(e) => setMedForm((f) => ({ ...f, [k]: e.target.value }))} className={inputClase} />
-                      </div>
-                    ))}
-                  </div>
+                  <CamposMedidas prefijo="m" clase={inputClase} valores={medForm} onCambio={(k, v) => setMedForm((f) => ({ ...f, [k]: v }))} />
                   {msgMedidas && <p role="status" className="mt-3 rounded-xl bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700">{msgMedidas}</p>}
                   {medCambiado ? (
                     <>
@@ -376,7 +369,7 @@ function CitaContenido() {
                       <button type="submit" disabled={guardando} className={`${botonPrincipal} mt-3 w-full`}>{guardando ? "Guardando..." : "Actualizar información"}</button>
                     </>
                   ) : (
-                    !medGuardadoCompleto && <p role="status" className="mt-3 rounded-xl bg-orange-500/15 px-4 py-2 text-sm">Completa todos los campos de los datos actuales para continuar a la dieta.</p>
+                    !medGuardadoCompleto && <p role="status" className="mt-3 rounded-xl bg-orange-500/15 px-4 py-2 text-sm">Completa peso, talla e IMC para continuar a la dieta.</p>
                   )}
                 </form>
               </div>
@@ -648,7 +641,7 @@ function ExplicacionCalculo(d: { sinEquivalentes?: boolean; desglose: ReturnType
             </li>
             <li className={fila}>
               <p className="font-semibold">Gasto energético de la actividad física (GEAF)</p>
-              <p className="mt-1 text-stone-500">Actividad elegida: {act.etiqueta}. Va del 10 % (sedentario) al 40 % (muy pesada) del GEB.</p>
+              <p className="mt-1 text-stone-500">Actividad elegida: {act.etiqueta}. Va del 10 % (sedentario) al 40 % (pesado) del GEB.</p>
               <p className={`mt-1 ${mono}`}>GEAF = {Math.round(x.geafPct * 100)} % del GEB = {n(x.geb)} × {x.geafPct} = {n(x.geaf)} kcal</p>
             </li>
             <li className={fila}>

@@ -1,5 +1,5 @@
 // Secciones del formulario de historia clínica. Las usan AddClient (alta) y ProfileClient (lectura).
-export type Tipo = "text" | "date" | "number" | "area" | "email" | "tel" | "cp" | "select" | "radio";
+export type Tipo = "text" | "date" | "number" | "area" | "email" | "tel" | "cp" | "select" | "radio" | "frecuencia";
 
 // Opciones de los campos de selección (también las usa ClientPlan al editar).
 export const SI_NO = ["Sí", "No"];
@@ -77,6 +77,32 @@ export function analisisDe(historia: Record<string, unknown> | null | undefined)
   return viejo.parametro && viejo.resultado ? [viejo] : [];
 }
 
+// Frecuencia de consumo por grupos de alimentos: una fila por grupo, con cuántas veces por mes o semana y cuáles alimentos.
+export const GRUPOS_FRECUENCIA = [
+  "Verduras", "Frutas", "C y T s/g", "C y T c/g", "Leguminosas", "Carnes rojas", "Aves", "Huevo", "Pescados", "Mariscos", "Embutidos",
+  "Leche y derivados", "Aceites y grasas sin proteína", "Aceites y grasas con proteína", "Azúcares sin grasa", "Azúcares con grasa", "Sustituto de azúcar", "Agua natural (ml)",
+];
+export type Frecuencia = { grupo: string; veces: string; cuales: string };
+export const FRECUENCIA_VACIA: Frecuencia[] = GRUPOS_FRECUENCIA.map((grupo) => ({ grupo, veces: "", cuales: "" }));
+
+// Valida la tabla: solo grupos conocidos, textos cortos y sin filas vacías. Devuelve null si algo no es válido.
+export function limpiarFrecuencia(crudo: unknown): Frecuencia[] | null {
+  if (crudo == null) return [];
+  if (!Array.isArray(crudo) || crudo.length > GRUPOS_FRECUENCIA.length) return null;
+  const vistos = new Set<string>();
+  const filas: Frecuencia[] = [];
+  for (const f of crudo as Record<string, unknown>[]) {
+    const grupo = typeof f?.grupo === "string" ? f.grupo : "";
+    if (!GRUPOS_FRECUENCIA.includes(grupo) || vistos.has(grupo)) return null;
+    vistos.add(grupo);
+    const fila = { grupo, veces: cortar(f.veces, 40), cuales: cortar(f.cuales, 200) };
+    if (fila.veces || fila.cuales) filas.push(fila);
+  }
+  return filas;
+}
+
+export const frecuenciaDe = (historia: Record<string, unknown> | null | undefined): Frecuencia[] => limpiarFrecuencia((historia ?? {}).frecuencia_consumo) ?? [];
+
 export const SECCIONES: Seccion[] = [
   {
     titulo: "Datos generales e historia personal",
@@ -85,7 +111,7 @@ export const SECCIONES: Seccion[] = [
   },
   {
     titulo: "Salud personal y familiar",
-    campos: [["Antecedentes personales", "area"], ["Antecedentes familiares (padres, hermanos, abuelos)", "area"], ["Cáncer (tipo)"], ["Otras enfermedades", "area"], ["Embarazos", "number"], ["Hijos", "number"], ["Cesáreas", "number"], ["Abortos", "number"]],
+    campos: [["Antecedentes médicos personales", "area"], ["Antecedentes médicos familiares (padres, hermanos, abuelos)", "area"], ["Cáncer (tipo)"], ["Otras enfermedades", "area"], ["Embarazos", "number"], ["Hijos", "number"], ["Cesáreas", "number"], ["Abortos", "number"]],
     estructurado: true,
   },
   {
@@ -98,7 +124,7 @@ export const SECCIONES: Seccion[] = [
   },
   {
     titulo: "Conocimientos, creencias y actitudes",
-    campos: [["Motivaciones para el tratamiento", "area"], ["Barreras o complicaciones esperadas", "area"], ["Alternativas", "area"], ["Importancia del cambio (1-10)", "number"], ["Disposición al cambio (1-10)", "number"], ["Expectativas de avance", "area"], ["Percepción de su estado de salud"], ["Hábitos alimenticios", "area"], ["Peso ideal", "number"], ["Conformidad con su apariencia"], ["Culpa relacionada con la comida"]],
+    campos: [["Motivaciones para el tratamiento", "area"], ["Barreras o complicaciones esperadas", "area"], ["Alternativas", "area"], ["Importancia del cambio (1-10)", "number"], ["Disposición al cambio (1-10)", "number"], ["Expectativas de avance", "area"], ["Percepción de su estado de salud"], ["Percepción de hábitos alimenticios", "area"], ["Peso ideal", "number"], ["Conformidad con su apariencia"], ["Culpa relacionada con la comida"]],
   },
   {
     titulo: "Comportamiento alimentario",
@@ -106,7 +132,7 @@ export const SECCIONES: Seccion[] = [
   },
   {
     titulo: "Ingestión de alimentos y bebidas",
-    campos: [["Recordatorio 24 h: desayuno", "area"], ["Recordatorio 24 h: comida", "area"], ["Recordatorio 24 h: cena", "area"], ["Recordatorio 24 h: colaciones", "area"], ["Consumo de agua natural"], ["Frecuencia de consumo por grupos de alimentos", "area"], ["Alcohol"], ["Cafeína"], ["Tabaco"], ["Drogas"], ["Macronutrimentos y porcentaje de adecuación", "area"]],
+    campos: [["Recordatorio 24 h: desayuno", "area"], ["Recordatorio 24 h: comida", "area"], ["Recordatorio 24 h: cena", "area"], ["Recordatorio 24 h: colaciones", "area"], ["Consumo de agua natural"], ["Frecuencia de consumo por grupos de alimentos", "frecuencia"], ["Alcohol"], ["Cafeína"], ["Tabaco"], ["Drogas"]],
   },
   {
     titulo: "Medicamentos y suplementos",

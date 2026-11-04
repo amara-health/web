@@ -1,11 +1,11 @@
-import { SECCIONES, analisisDe, estructuradosDe, slug, type Analisis } from "@/lib/historia";
+import { SECCIONES, analisisDe, estructuradosDe, frecuenciaDe, slug, type Analisis, type Frecuencia } from "@/lib/historia";
 
 // Toda la ficha del paciente organizada por secciones (solo los datos que sí se llenaron). La usan la vista del paciente y la del nutriólogo.
 export type Ficha = {
   nombre: string; apellido: string; fecha_nacimiento: string; edad: number; genero: string; estado_civil: string; telefono: string; correo: string;
   colonia: string; municipio: string; codigo_postal: string; motivo_consulta: string; historia: Record<string, unknown> | null;
 };
-export type Seccion = { titulo: string; campos: [string, string][]; analisis?: Analisis[]; etiquetas?: { titulo: string; valores: string[] }[] };
+export type Seccion = { titulo: string; campos: [string, string][]; analisis?: Analisis[]; etiquetas?: { titulo: string; valores: string[] }[]; frecuencia?: Frecuencia[] };
 
 // Condiciones, alergias e intolerancias que sí tienen datos.
 function etiquetasDe(historia: Record<string, unknown>) {
@@ -43,8 +43,9 @@ export function seccionesDe(f: Ficha): Seccion[] {
       }),
       analisis: s.analisis ? analisisDe(historia) : undefined,
       etiquetas: s.estructurado ? etiquetasDe(historia) : undefined,
+      frecuencia: s.campos.some(([, t]) => t === "frecuencia") ? frecuenciaDe(historia) : undefined,
     }))
-    .filter((s) => s.campos.length || s.analisis?.length || s.etiquetas?.length);
+    .filter((s) => s.campos.length || s.analisis?.length || s.etiquetas?.length || s.frecuencia?.length);
   return [generales, ...resto];
 }
 

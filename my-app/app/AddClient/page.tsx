@@ -4,7 +4,8 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BloqueSalud } from "@/components/CamposSalud";
-import { ANALISIS_VACIO, MAX_ANALISIS, SECCIONES, limpiarAnalisis, slug, type Analisis } from "@/lib/historia";
+import { TablaFrecuencia } from "@/components/TablaFrecuencia";
+import { ANALISIS_VACIO, FRECUENCIA_VACIA, MAX_ANALISIS, SECCIONES, limpiarAnalisis, slug, type Analisis, type Frecuencia } from "@/lib/historia";
 
 async function guardarCliente(datos: Record<string, unknown>): Promise<{ contrasena?: string; error?: string }> {
   try {
@@ -39,6 +40,7 @@ export default function AddClient() {
   const [condiciones, setCondiciones] = useState<string[]>([]);
   const [alergias, setAlergias] = useState<string[]>([]);
   const [intolerancias, setIntolerancias] = useState<string[]>([]);
+  const [frecuencia, setFrecuencia] = useState<Frecuencia[]>(FRECUENCIA_VACIA);
   const [version, setVersion] = useState(0); // cambia al terminar un alta: fuerza un formulario nuevo y vacío
 
   const cambiarAnalisis = (i: number, campo: keyof Analisis, valor: string) => setAnalisis((l) => l.map((a, j) => (j === i ? { ...a, [campo]: valor } : a)));
@@ -60,6 +62,7 @@ export default function AddClient() {
     setCondiciones([]);
     setAlergias([]);
     setIntolerancias([]);
+    setFrecuencia(FRECUENCIA_VACIA);
     setError("");
     setAviso("");
     setVersion((v) => v + 1);
@@ -75,6 +78,8 @@ export default function AddClient() {
     if (condiciones.length) datos.condiciones = condiciones;
     if (alergias.length) datos.alergias = alergias;
     if (intolerancias.length) datos.intolerancias = intolerancias;
+    const conDatos = frecuencia.filter((f) => f.veces.trim() || f.cuales.trim());
+    if (conDatos.length) datos.frecuencia_consumo = conDatos;
     setGuardando(true);
     setError("");
     const r = await guardarCliente(datos);
@@ -151,11 +156,13 @@ export default function AddClient() {
                 {s.campos.map(([etiqueta, tipo = "text", opciones]) => {
                   const id = slug(etiqueta);
                   return (
-                    <div key={id} className={tipo === "area" ? "sm:col-span-2" : ""}>
+                    <div key={id} className={tipo === "area" || tipo === "frecuencia" ? "sm:col-span-2" : ""}>
                       <label id={`${id}-etiqueta`} htmlFor={tipo === "radio" ? undefined : id} className="mb-1 block text-sm font-medium">
                         {etiqueta}
                       </label>
-                      {tipo === "radio" ? (
+                      {tipo === "frecuencia" ? (
+                        <TablaFrecuencia filas={frecuencia} onCambio={(i, campo, valor) => setFrecuencia((l) => l.map((f, j) => (j === i ? { ...f, [campo]: valor } : f)))} clase={inputClase} />
+                      ) : tipo === "radio" ? (
                         <fieldset className="flex gap-6" aria-labelledby={`${id}-etiqueta`}>
                           {opciones?.map((o) => (
                             <label key={o} className="flex cursor-pointer items-center gap-2 text-base">

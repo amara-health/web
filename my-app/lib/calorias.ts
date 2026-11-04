@@ -7,13 +7,13 @@ export const OBJETIVOS = [
   { id: "otro", etiqueta: "Otro (indícalo en las notas)" },
 ] as const;
 
-// Gasto energético de la actividad física (GEAF): porcentaje del gasto basal. Va del 10 % (sedentario) al 40 % (muy pesada).
+// Gasto energético de la actividad física (GEAF): porcentaje del gasto basal. Va del 10 % (sedentario) al 40 % (pesado).
 // Los porcentajes de los niveles intermedios son una propuesta: confirmarlos con el criterio de la materia.
 export const ACTIVIDADES = [
-  { id: "sedentario", etiqueta: "Sedentario (poco o nada de ejercicio)", geaf: 0.1 },
-  { id: "ligero", etiqueta: "Ligero (1 a 3 días por semana)", geaf: 0.2 },
-  { id: "moderado", etiqueta: "Moderado (3 a 5 días por semana)", geaf: 0.3 },
-  { id: "intenso", etiqueta: "Intenso (6 a 7 días por semana)", geaf: 0.4 },
+  { id: "sedentario", etiqueta: "10% SEDENTARIO: Trabajo sentado, tareas del hogar sencillas.", geaf: 0.1 },
+  { id: "ligero", etiqueta: "20% LIGERO: Act. fisica extra diaria, tareas del hogar pesadas.", geaf: 0.2 },
+  { id: "moderado", etiqueta: "30% MODERADO: Actividades laborales pesadas, atletas.", geaf: 0.3 },
+  { id: "intenso", etiqueta: "40% PESADO: Actividades extenuantes, atleta alto rendimiento.", geaf: 0.4 },
 ] as const;
 
 export type ObjetivoId = (typeof OBJETIVOS)[number]["id"];

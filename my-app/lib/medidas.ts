@@ -1,11 +1,41 @@
-// Campos del formulario antropométrico y dietético: [columna en la tabla medidas, etiqueta, unidad].
-export const CAMPOS_MEDIDAS: [string, string, string][] = [
-  ["circ_muneca", "Circunferencia de muñeca", "cm"], ["complexion", "Complexión", ""], ["talla", "Talla", "cm"],
-  ["c_cintura", "C. cintura", "cm"], ["c_cadera", "C. cadera", "cm"], ["c_abdomen", "C. abdomen", "cm"], ["c_pierna", "C. pierna", "cm"],
+// Campos del formulario antropométrico: [columna en la tabla medidas, etiqueta, unidad].
+// Solo peso, talla e IMC son obligatorios; todo lo demás es opcional.
+export const MEDIDAS_OBLIGATORIAS: [string, string, string][] = [["peso", "Peso", "kg"], ["talla", "Talla", "cm"], ["imc", "IMC", ""]];
+export const MEDIDAS_OPCIONALES: [string, string, string][] = [
+  ["complexion", "Complexión", ""], ["circ_muneca", "Circunferencia de muñeca", "cm"],
+  ["c_cintura", "C. cintura", "cm"], ["c_cadera", "C. cadera", "cm"], ["c_pierna", "C. pierna", "cm"],
   ["c_pantorrilla", "C. pantorrilla", "cm"], ["cmb", "CMB", "cm"], ["pct", "PCT", "mm"], ["pcb", "PCB", "mm"], ["pcse", "PCSE", "mm"],
-  ["pcsi", "PCSI", "mm"], ["grasa_pct", "Grasa", "%"], ["agua_pct", "Agua", "%"], ["peso", "Peso", "kg"], ["imc", "IMC", ""],
+  ["pcsi", "PCSI", "mm"], ["grasa_pct", "Grasa", "%"], ["agua_pct", "Agua", "%"],
   ["masa_muscular_kg", "M. muscular", "kg"], ["masa_muscular_pct", "M. muscular", "%"], ["grasa_kg", "Grasa", "kg"],
 ];
+export const CAMPOS_MEDIDAS: [string, string, string][] = [...MEDIDAS_OBLIGATORIAS, ...MEDIDAS_OPCIONALES];
+export const COLUMNAS_OBLIGATORIAS = MEDIDAS_OBLIGATORIAS.map(([k]) => k);
+
+// La complexión no es un número: tiene tres opciones fijas.
+export const COMPLEXIONES: [string, string][] = [["chica", "Chica"], ["mediana", "Mediana"], ["grande", "Grande"]];
+
+// Lee el formulario de medidas: peso, talla e IMC deben ser números mayores que 0; lo opcional vacío se guarda como nulo.
+export function leerMedidas(f: FormData): { fila?: Record<string, number | string | null>; error?: string } {
+  const fila: Record<string, number | string | null> = {};
+  for (const [k, n] of MEDIDAS_OBLIGATORIAS) {
+    const v = Number(f.get(k));
+    if (String(f.get(k) ?? "").trim() === "" || Number.isNaN(v) || v <= 0) return { error: `Escribe un valor válido en ${n}.` };
+    fila[k] = v;
+  }
+  for (const [k, n] of MEDIDAS_OPCIONALES) {
+    const crudo = String(f.get(k) ?? "").trim();
+    if (k === "complexion") {
+      if (crudo && !COMPLEXIONES.some(([v]) => v === crudo)) return { error: "La complexión debe ser chica, mediana o grande." };
+      fila[k] = crudo || null;
+    } else if (crudo === "") fila[k] = null;
+    else {
+      const v = Number(crudo);
+      if (Number.isNaN(v) || v < 0) return { error: `Revisa el valor de ${n}.` };
+      fila[k] = v;
+    }
+  }
+  return { fila };
+}
 
 export const COLUMNAS_MEDIDAS = CAMPOS_MEDIDAS.map(([k]) => k).join(", ");
 

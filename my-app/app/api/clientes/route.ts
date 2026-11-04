@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generarContrasena, HORAS_DE_VIGENCIA } from "@/lib/contrasena";
 import { cifrar } from "@/lib/cifrado";
-import { CONDICIONES, limpiarAnalisis, limpiarLista } from "@/lib/historia";
+import { CONDICIONES, limpiarAnalisis, limpiarFrecuencia, limpiarLista } from "@/lib/historia";
 
 const OBLIGATORIOS = [
   "nombre_del_paciente", "apellido_del_paciente", "fecha_de_nacimiento", "genero", "colonia", "municipio",
@@ -69,6 +69,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Cada análisis necesita al menos el parámetro y el resultado." }, { status: 400 });
   }
 
+  const frecuencia = limpiarFrecuencia(datos.frecuencia_consumo);
+  if (frecuencia === null) {
+    return NextResponse.json({ error: "La frecuencia de consumo por grupos de alimentos no es válida." }, { status: 400 });
+  }
+
   const condiciones = limpiarLista(datos.condiciones);
   const alergias = limpiarLista(datos.alergias);
   const intolerancias = limpiarLista(datos.intolerancias);
@@ -81,6 +86,7 @@ export async function POST(req: Request) {
     Object.entries(datos).filter(([k, v]) => !OBLIGATORIOS.includes(k) && typeof v === "string" && v.trim() !== "")
   );
   if (analisis.length) historia.analisis = analisis;
+  if (frecuencia.length) historia.frecuencia_consumo = frecuencia;
   const condicionesValidas = condiciones.filter((c) => CONDICIONES.includes(c));
   if (condicionesValidas.length) historia.condiciones = condicionesValidas;
   if (alergias.length) historia.alergias = alergias;

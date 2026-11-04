@@ -5,7 +5,9 @@ import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Ventana from "@/components/Ventana";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
-import { CAMPOS_MEDIDAS, COLUMNAS_MEDIDAS, construirMetricas, type Medidas } from "@/lib/medidas";
+import { COLUMNAS_MEDIDAS, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
+import { CamposMedidas } from "@/components/CamposMedidas";
+import { FrecuenciaLectura } from "@/components/TablaFrecuencia";
 import { GENEROS, ESTADOS_CIVILES } from "@/lib/historia";
 import type { ComidaDieta } from "@/lib/dieta";
 import { estructuradosDe } from "@/lib/historia";
@@ -231,9 +233,8 @@ function ClientPlanContenido() {
     const f = new FormData(e.currentTarget);
     const motivo = String(f.get("motivo_consulta") ?? "").trim();
     if (!motivo) return setErrorModal("Escribe el motivo de consulta.");
-    const fila: Record<string, number> = {};
-    for (const [k] of CAMPOS_MEDIDAS) fila[k] = Number(f.get(k));
-    if (Object.values(fila).some((v) => Number.isNaN(v))) return setErrorModal("Revisa que todos los campos tengan un número válido.");
+    const { fila, error: errMed } = leerMedidas(f);
+    if (!fila) return setErrorModal(errMed ?? "Revisa los datos capturados.");
     setGuardando(true);
     setErrorModal("");
     // El motivo de consulta se actualiza solo si cambió.
@@ -387,6 +388,12 @@ function ClientPlanContenido() {
                     </ul>
                   </div>
                 ))}
+                {sec.frecuencia && sec.frecuencia.length > 0 && (
+                  <div className="mt-3">
+                    <p className="mb-1 text-sm text-stone-500">Frecuencia de consumo por grupos de alimentos</p>
+                    <FrecuenciaLectura filas={sec.frecuencia} />
+                  </div>
+                )}
                 {sec.analisis && sec.analisis.length > 0 && (
                   <ul className="mt-3 space-y-2">
                     {sec.analisis.map((a, i) => (
@@ -513,14 +520,7 @@ function ClientPlanContenido() {
                     <label htmlFor="motivo_consulta" className="mb-1 block text-xs font-medium text-stone-500">Motivo de consulta</label>
                     <textarea id="motivo_consulta" name="motivo_consulta" rows={3} required defaultValue={cliente.motivo_consulta} className={inputClase} />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {CAMPOS_MEDIDAS.map(([k, n, u]) => (
-                      <div key={k}>
-                        <label htmlFor={k} className="mb-1 block text-xs font-medium text-stone-500">{n}{u && ` (${u})`}</label>
-                        <input id={k} name={k} type="number" step="any" min="0" required defaultValue={base?.[k] ?? ""} className={inputClase} />
-                      </div>
-                    ))}
-                  </div>
+                  <CamposMedidas prefijo="p" clase={inputClase} valoresIniciales={base} />
                   {errorModal && <p role="alert" className="mt-4 rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">{errorModal}</p>}
                   <button type="submit" disabled={guardando} className={`${botonPrincipal} mt-5 w-full`}>{guardando ? "Guardando..." : "Actualizar"}</button>
                 </form>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { seccionesDe, type Ficha, type Seccion } from "@/lib/ficha";
+import { FrecuenciaLectura } from "@/components/TablaFrecuencia";
 
 export default function ProfileClient() {
   const [supabase] = useState(() => createClient());
@@ -76,6 +77,12 @@ export default function ProfileClient() {
                     </ul>
                   </div>
                 ))}
+                {s.frecuencia && s.frecuencia.length > 0 && (
+                  <div className="relative mt-4">
+                    <p className="mb-1 text-sm text-stone-500">Frecuencia de consumo por grupos de alimentos</p>
+                    <FrecuenciaLectura filas={s.frecuencia} />
+                  </div>
+                )}
                 {s.analisis && (
                   <ul className="relative mt-4 space-y-3">
                     {s.analisis.map((a, i) => (
