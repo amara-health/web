@@ -145,7 +145,23 @@ export async function POST(req: Request) {
     plan.aoa_bajo = (plan.aoa_bajo ?? 0) + plan.leche_descremada;
     delete plan.leche_descremada;
   }
-  const huecos: Hueco[][] = huecosPorComida(plan).map((c) => c.filter((h) => hay(h.subgrupo)));
+  // Cada comida lleva UN solo alimento de origen animal: los equivalentes de origen animal de la comida se juntan en un solo hueco
+  // (del subgrupo que más pesa en esa comida). Así no salen platillos con dos carnes.
+  const huecos: Hueco[][] = huecosPorComida(plan)
+    .map((c) => c.filter((h) => hay(h.subgrupo)))
+    .map((c) => {
+      const animales = c.filter((h) => h.subgrupo.startsWith("aoa"));
+      if (animales.length <= 1) return c;
+      const porSub = new Map<SubgrupoId, number>();
+      for (const h of animales) porSub.set(h.subgrupo, (porSub.get(h.subgrupo) ?? 0) + h.equivalentes);
+      const [dominante] = [...porSub.entries()].sort((a, b) => b[1] - a[1] || SUBGRUPOS[b[0]].kcal - SUBGRUPOS[a[0]].kcal)[0];
+      const total = animales.reduce((n, h) => n + h.equivalentes, 0);
+      let puesto = false;
+      return c.flatMap((h) => (!h.subgrupo.startsWith("aoa") ? [h] : puesto ? [] : ((puesto = true), [{ subgrupo: dominante, equivalentes: total }])));
+    });
+  // El plan del día se actualiza con lo que realmente quedó en cada comida (para que el detalle y los totales cuadren).
+  for (const g of Object.keys(plan) as SubgrupoId[]) if (g.startsWith("aoa")) delete plan[g];
+  for (const h of huecos.flat()) if (h.subgrupo.startsWith("aoa")) plan[h.subgrupo] = (plan[h.subgrupo] ?? 0) + h.equivalentes;
   const nombresHueco = (h: Hueco) => `${SUBGRUPOS[h.subgrupo].nombre}, ${h.equivalentes} ${h.equivalentes === 1 ? "equivalente" : "equivalentes"}`;
 
   // Opciones del día: se ofrecen todos los alimentos comunes del subgrupo (así la IA siempre puede elegir tortilla, frijol, huevo, pollo...), ordenados de menos a más usados en la semana.
@@ -167,7 +183,10 @@ Reglas:
 - "ids" lleva un número por hueco, en el mismo orden en que aparecen los huecos de esa comida. Cada número debe estar en la lista de opciones del subgrupo de ese hueco. No inventes alimentos ni números.
 - "nombre" es el nombre del platillo SOLO en Desayuno, Comida y Cena; en las colaciones, null.
 - El nombre del platillo solo puede mencionar ingredientes que estén entre los alimentos que elegiste en esa comida (no digas "con frijoles" si no elegiste frijol). Si ninguna combinación forma un platillo real, usa un nombre sencillo y honesto, como "Pechuga de pollo con arroz y ensalada".
+- Cada comida tiene como máximo UN hueco de origen animal: elige para él un solo alimento (una sola carne, pescado, huevo o queso); nunca pongas dos tipos de carne en el mismo platillo.
 - En el desayuno usa huevo, queso (panela, oaxaca, requesón), jamón o pechuga de pavo; no pongas pescado, mariscos ni carnes rojas. Las colaciones son combinaciones sencillas (fruta con cereal, yogur con fruta).
+- Colaciones: la grasa debe ser un alimento que se come solo (aguacate, nueces), nunca aceite ni aceitunas, y todo debe combinar como botana real: "pan con aguacate y fruta", "fruta con avena y nueces", "plátano con galletas". Nunca pasta, arroz ni papa en una colación.
+- Los aceites son solo para cocinar en Desayuno, Comida y Cena.
 - Ignora opciones con nombres raros o mal escritos y elige alimentos comunes y accesibles en México.
 - Varía los platillos: ninguno se repite en el día ni en la semana si hay otra opción, y no repitas el mismo alimento ni la misma proteína en dos comidas del mismo día. Cada día debe verse distinto de los demás.
 - Las alergias e intolerancias ya están filtradas de las opciones.
@@ -216,6 +235,12 @@ Reglas:
   // En el desayuno no se ponen pescados, mariscos ni carnes rojas, ni aceitunas, coco o nueces como grasa.
   const DESAYUNO_AOA = /^(huevo|clara|queso|requesen|jamon|tofu|pechuga de pavo|pavo$|pollo deshebrado|pechuga de pollo|pechuga sin piel)/;
   const NO_DESAYUNO_GRASA = /aceituna|coco|nuez/;
+  // Colaciones: la grasa es algo que se come solo (aguacate, nueces), nunca un aceite; el cereal es de botana y combina con esa grasa.
+  const SNACK_GRASA = /^(?!.*(aceite|crema|margarina|mantequilla)).*(aguacate|nuez|almendra|cacahuate|pistache|coco fresco)/;
+  const SNACK_CEREAL = /avena|cereal|hojuelas|palomitas|galleta|\bpan\b|tostada|tortilla|bolillo|bagel|crepa/;
+  const PAN_SNACK = /\bpan\b|tortilla|bolillo|bagel|galleta|tostada|crepa/;
+  const AVENA_SNACK = /avena|cereal|hojuelas|palomitas|galleta/;
+  const razonableA = (a: Alimento, eq: number) => { const q = a.cantidad * eq; return a.unidad === "cda" || a.unidad === "cdita" ? q <= 6 : a.unidad === "taza" ? q <= 4 : a.unidad === "pieza" ? q <= (/huevo/.test(sinAc(a.alimento)) ? 3 : 16) : a.unidad === "reb" ? q <= 6 : true; };
   // Un nombre propuesto por la IA solo se acepta si cada ingrediente que menciona está entre los alimentos elegidos en esa comida.
   const REQUISITOS: [RegExp, RegExp | "verdura"][] = [
     [/huevo/, /huevo|clara/], [/frijol/, /frijol/], [/lenteja/, /lenteja/], [/garbanzo|hummus/, /garbanzo|hummus/], [/\bhaba/, /haba/], [/alubia/, /alubia/],
@@ -249,6 +274,17 @@ Reglas:
     return todos.length ? `${base} con ${todos.length > 1 ? `${todos.slice(0, -1).join(", ")} y ${todos[todos.length - 1]}` : todos[0]}` : base;
   }
 
+  // Colación: "Pan con aguacate y mango", "Manzana con avena y nuez".
+  function nombreColacion(items: { subgrupo: SubgrupoId; alimento: string }[]): string | null {
+    const de = (re: RegExp) => items.filter((x) => re.test(x.subgrupo)).map((x) => corto(x.alimento))[0];
+    const fruta = de(/^frutas/), cereal = de(/^cereal/), grasa = de(/^grasas/), leche = de(/^leche/);
+    const partes = sinAc([cereal, grasa].join(" "));
+    if (cereal && grasa && /aguacate/.test(partes) && PAN_SNACK.test(sinAc(cereal))) return [cereal, `con ${minuscula(grasa)}${fruta ? ` y ${minuscula(fruta)}` : ""}`].join(" ");
+    const base = fruta ?? leche ?? cereal;
+    const extras = [cereal, grasa].filter((x): x is string => !!x && x !== base).map(minuscula);
+    return base ? (extras.length ? `${base} con ${extras.join(" y ")}` : base) : null;
+  }
+
   // Arma el día: usa la elección de la IA y, donde falte o no sea válida, un alimento de las opciones (rotando).
   function construirDia(opc: Map<SubgrupoId, Alimento[]>, el: Eleccion[] | null, indiceDia: number): { comidas: ComidaDieta[]; totales: Totales; detalle: Record<string, ItemSmae[]> } {
     let kcalD = 0, pD = 0, lD = 0, hcD = 0;
@@ -256,14 +292,16 @@ Reglas:
     const usadosHoy = new Set<number>(); // un alimento no se repite en dos comidas del mismo día si hay otra opción
     const familiasHoy = new Set<string>(); // ni la misma proteína (salmón fresco y salmón en aceite, por ejemplo)
     const comidas = TIEMPOS.map((momento, i) => {
+      const esColacion = momento.startsWith("Colaci");
       const elegidos: { h: Hueco; a: Alimento }[] = huecos[i].map((h, j) => {
         const todas = opc.get(h.subgrupo) ?? [];
         let opciones = todas;
         if (momento === "Desayuno" && h.subgrupo.startsWith("aoa")) { const f = todas.filter((a) => DESAYUNO_AOA.test(sinAc(a.alimento))); if (f.length) opciones = f; }
         if (momento === "Desayuno" && h.subgrupo.startsWith("grasas")) { const f = todas.filter((a) => !NO_DESAYUNO_GRASA.test(sinAc(a.alimento))); if (f.length) opciones = f; }
         // Porciones razonables: nada de "10 cucharadas de requesón" ni "20 piezas" de algo; si no queda ninguna, se deja todo.
-        const razonable = (a: Alimento) => { const q = a.cantidad * h.equivalentes; return a.unidad === "cda" || a.unidad === "cdita" ? q <= 6 : a.unidad === "taza" ? q <= 4 : a.unidad === "pieza" ? q <= 16 : a.unidad === "reb" ? q <= 6 : true; };
-        { const f = opciones.filter(razonable); if (f.length) opciones = f; }
+        { const f = opciones.filter((a) => razonableA(a, h.equivalentes)); if (f.length) opciones = f; }
+        if (esColacion && h.subgrupo.startsWith("grasas")) { const f = opciones.filter((a) => SNACK_GRASA.test(sinAc(a.alimento))); if (f.length) opciones = f; }
+        if (esColacion && h.subgrupo.startsWith("cereal")) { const f = opciones.filter((a) => SNACK_CEREAL.test(sinAc(a.alimento))); if (f.length) opciones = f; }
         const esProteina = h.subgrupo.startsWith("aoa");
         const basico = /^(cereal|legum)/.test(h.subgrupo); // tortilla, frijol o arroz pueden repetirse en el día
         const nuevo = (a: Alimento) => basico || (!usadosHoy.has(a.id) && !(esProteina && familiasHoy.has(familia(a))));
@@ -276,6 +314,17 @@ Reglas:
         if (esProteina) familiasHoy.add(familia(a));
         return { h, a };
       });
+      if (esColacion) {
+        const f = elegidos.find((x) => x.h.subgrupo.startsWith("grasas"));
+        const c = elegidos.find((x) => x.h.subgrupo.startsWith("cereal"));
+        if (f && c) {
+          const ok = /aguacate/.test(sinAc(f.a.alimento)) ? PAN_SNACK : AVENA_SNACK; // pan con aguacate; avena o cereal con nueces
+          if (!ok.test(sinAc(c.a.alimento))) {
+            const alt = (opc.get(c.h.subgrupo) ?? []).filter((a) => ok.test(sinAc(a.alimento)) && razonableA(a, c.h.equivalentes));
+            if (alt.length) c.a = alt[(indiceDia + i) % alt.length];
+          }
+        }
+      }
       const grupos: GrupoDieta[] = [];
       for (const g of [...new Set(elegidos.map((x) => x.h.subgrupo))]) {
         const delGrupo = elegidos.filter((x) => x.h.subgrupo === g);
@@ -289,7 +338,9 @@ Reglas:
       for (const { h, a } of elegidos) { kcalD += a.kcal * h.equivalentes; pD += a.prot * h.equivalentes; lD += a.lip * h.equivalentes; hcD += a.hc * h.equivalentes; }
       // El nombre del platillo se arma SOLO con los alimentos elegidos, para que nunca mencione algo que no está en la lista.
       let nombre: string | null = null;
-      if (MOMENTOS_CON_PLATILLO.includes(momento)) {
+      if (esColacion) {
+        nombre = nombreColacion(elegidos.map((x) => ({ subgrupo: x.h.subgrupo, alimento: x.a.alimento })));
+      } else if (MOMENTOS_CON_PLATILLO.includes(momento)) {
         const items = elegidos.map((x) => ({ subgrupo: x.h.subgrupo, alimento: x.a.alimento }));
         const propuesto = el?.[i]?.nombre ?? "";
         const aceptado = propuesto && nombreCoherente(propuesto, items) && !revisarAlergias({ x: [comidaDe(propuesto, [])] }, terminosProhibidos).length;
