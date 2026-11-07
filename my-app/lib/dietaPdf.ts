@@ -1,5 +1,5 @@
 import type { UserOptions } from "jspdf-autotable";
-import { DIAS_DIETA, MEDIDAS_TXT, MOMENTOS_DIETA, lineaItem, type ComidaDieta } from "@/lib/dieta";
+import { DIAS_DIETA, MEDIDAS_TXT, lineaItem, type ComidaDieta } from "@/lib/dieta";
 
 // Genera y descarga el PDF de la dieta en el navegador (hoja horizontal, un cuadro por tiempo de comida).
 // Las librerías se cargan solo al descargar, para no hacer más pesada la página.
@@ -50,7 +50,8 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
 
   const ultimoY = () => (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY;
 
-  MOMENTOS_DIETA.forEach((momento, mi) => {
+  const momentos = (dias[columnas[0]] ?? []).map((c) => c.momento);
+  momentos.forEach((momento, mi) => {
     const celdas = columnas.map((d) => dias[d].find((c) => c.momento === momento) ?? dias[d][mi]);
     const hayNombres = celdas.some((c) => c?.nombre);
 

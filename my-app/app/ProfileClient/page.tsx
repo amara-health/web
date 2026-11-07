@@ -5,23 +5,25 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { seccionesDe, type Ficha, type Seccion } from "@/lib/ficha";
 import { FrecuenciaLectura } from "@/components/TablaFrecuencia";
+import { PdfAnalisis } from "@/components/PdfAnalisis";
 
 export default function ProfileClient() {
   const [supabase] = useState(() => createClient());
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [secciones, setSecciones] = useState<Seccion[]>([]);
+  const [clienteId, setClienteId] = useState("");
 
   useEffect(() => {
     let activo = true;
     (async () => {
       const { data, error } = await supabase
         .from("clientes_v")
-        .select("nombre, apellido, fecha_nacimiento, edad, genero, estado_civil, telefono, correo, colonia, municipio, codigo_postal, motivo_consulta, historia")
+        .select("id, nombre, apellido, fecha_nacimiento, edad, genero, estado_civil, telefono, correo, colonia, municipio, codigo_postal, motivo_consulta, historia")
         .maybeSingle();
       if (!activo) return;
       if (error || !data) setError("No pudimos cargar tu información. Recarga la página para intentarlo de nuevo.");
-      else setSecciones(seccionesDe(data as Ficha));
+      else { setSecciones(seccionesDe(data as Ficha)); setClienteId(String((data as { id?: string }).id ?? "")); }
       setCargando(false);
     })();
     return () => {
@@ -94,6 +96,7 @@ export default function ProfileClient() {
                         </p>
                         {a.fecha && <p className="text-sm text-stone-500">{new Date(`${a.fecha}T00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" })}</p>}
                         {a.interpretacion && <p className="mt-1 text-sm text-stone-500">{a.interpretacion}</p>}
+                        {a.archivo && <PdfAnalisis clienteId={clienteId} indice={i} nombre={a.archivo_nombre} />}
                       </li>
                     ))}
                   </ul>

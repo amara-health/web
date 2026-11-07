@@ -13,6 +13,7 @@ import type { ComidaDieta } from "@/lib/dieta";
 import { estructuradosDe } from "@/lib/historia";
 import { BloqueSalud } from "@/components/CamposSalud";
 import { seccionesDe, type Ficha } from "@/lib/ficha";
+import { PdfAnalisis } from "@/components/PdfAnalisis";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
 
 type Modal = null | "info" | "historia" | "cita" | "progreso";
@@ -405,6 +406,7 @@ function ClientPlanContenido() {
                         </p>
                         {a.fecha && <p className="text-sm text-stone-500">{new Date(`${a.fecha}T00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" })}</p>}
                         {a.interpretacion && <p className="mt-1 text-sm text-stone-500">{a.interpretacion}</p>}
+                        {a.archivo && <PdfAnalisis clienteId={id} indice={i} nombre={a.archivo_nombre} />}
                       </li>
                     ))}
                   </ul>

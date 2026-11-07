@@ -3,8 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { analisisDe, estructuradosDe, slug } from "@/lib/historia";
 import { derivadosDe, revisarAlergias } from "@/lib/alergias";
 import { ACTIVIDADES, MACROS_POR_OBJETIVO, OBJETIVOS, KCAL_MAX, KCAL_MIN, calcularKcal, gramosDe, macrosValidos, type ActividadId, type Macros, type ObjetivoId } from "@/lib/calorias";
-import { DIAS_DIETA, MOMENTOS_CON_PLATILLO, detalleDe, type ComidaDieta, type DietaGen, type GrupoDieta, type ItemSmae, type Totales } from "@/lib/dieta";
-import { ALIMENTO_POR_ID, CATALOGO, SUBGRUPOS, TIEMPOS, huecosPorComida, planDelDia, porcionTxt, totalesDe, type Alimento, type Hueco, type SubgrupoId } from "@/lib/smae";
+import { DIAS_DIETA, MOMENTOS_CON_PLATILLO, alcanceValido, detalleDe, momentosDe, type ComidaDieta, type DietaGen, type GrupoDieta, type ItemSmae, type Totales } from "@/lib/dieta";
+import { ALIMENTO_POR_ID, CATALOGO, SUBGRUPOS, huecosPorComida, planDelDia, porcionTxt, totalesDe, type Alimento, type Hueco, type SubgrupoId } from "@/lib/smae";
 
 // Genera UNA dieta semanal basada en el SMAE (5.ª ed.). El código calcula los equivalentes y los totales; la IA (API de Claude, un día por petición) solo elige alimentos del catálogo y nombra los platillos. No se guarda aquí: el nutriólogo la revisa, ajusta porciones y la guarda él.
 // La llave vive solo en el servidor (ANTHROPIC_API_KEY, sin NEXT_PUBLIC_).
@@ -17,7 +17,7 @@ const MODELO_RESPALDO = process.env.ANTHROPIC_MODEL_RESPALDO || MODELO;
 // Solo estos datos de la historia llegan al modelo: nada que identifique a la persona.
 const DATOS_HISTORIA = [
   // Salud y restricciones
-  "Antecedentes personales", "Otras enfermedades", "Cáncer (tipo)", "Fármacos", "Suplementos, complementos y vitaminas",
+  "Antecedentes médicos personales", "Antecedentes médicos familiares (padres, hermanos, abuelos)", "Otras enfermedades", "Cáncer (tipo)", "Fármacos", "Suplementos, complementos y vitaminas",
   "Embarazo actual", "Lactancia", "Climaterio o menopausia", "Problemas gastrointestinales",
   // Pruebas y signos
   "Presión arterial", "Glucosa capilar",
@@ -27,7 +27,7 @@ const DATOS_HISTORIA = [
   "Actividad física (tipo, frecuencia, duración)", "Horas de sueño", "Ocupación", "Alcohol", "Cafeína", "Tabaco",
   // Hábitos y contexto
   "Comidas al día", "Hora de mayor apetito", "Comidas fuera de casa", "Quién prepara los alimentos", "Dinero para alimentos en casa por día",
-  "Preferencias alimentarias", "Aversiones alimentarias", "Alimentos eliminados", "Aceites y cocciones más usados", "Consumo de agua natural", "Hábitos alimenticios",
+  "Preferencias alimentarias", "Aversiones alimentarias", "Alimentos eliminados", "Aceites y cocciones más usados", "Consumo de agua natural", "Percepción de hábitos alimenticios",
   "Recordatorio 24 h: desayuno", "Recordatorio 24 h: comida", "Recordatorio 24 h: cena", "Recordatorio 24 h: colaciones",
   "Tratamientos nutricionales previos", "Resultados obtenidos",
 ];
@@ -48,13 +48,17 @@ export async function POST(req: Request) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return responder({ error: "El servicio de dietas no está configurado." }, 500);
 
-  const cuerpo = (await req.json().catch(() => ({}))) as { clienteId?: string; objetivo?: string; actividad?: string; kcal?: number; nota?: string; macros?: Partial<Macros> };
+  const cuerpo = (await req.json().catch(() => ({}))) as { clienteId?: string; objetivo?: string; actividad?: string; kcal?: number; nota?: string; macros?: Partial<Macros>; alcance?: unknown };
   const { clienteId } = cuerpo;
   if (!clienteId) return responder({ error: "Falta el paciente." }, 400);
   const objetivo = OBJETIVOS.find((o) => o.id === cuerpo.objetivo);
   const actividad = ACTIVIDADES.find((a) => a.id === cuerpo.actividad);
   if (!objetivo || !actividad) return responder({ error: "Elige el objetivo y el nivel de actividad." }, 400);
   const nota = texto(cuerpo.nota, 500);
+  // Alcance: tiempos principales (al menos uno) y número de colaciones (0 a 3).
+  const alcance = alcanceValido(cuerpo.alcance);
+  if (!alcance) return responder({ error: "Elige al menos un tiempo de comida (Desayuno, Comida o Cena) y de 0 a 3 colaciones." }, 400);
+  const TIEMPOS = momentosDe(alcance);
   // Reparto de macronutrientes: lo define el nutriólogo; si no llega, el sugerido para el objetivo.
   const macros: Macros = cuerpo.macros ? { p: Number(cuerpo.macros.p), c: Number(cuerpo.macros.c), g: Number(cuerpo.macros.g) } : MACROS_POR_OBJETIVO[objetivo.id as ObjetivoId];
   if (!macrosValidos(macros)) return responder({ error: "El reparto de macronutrientes debe sumar 100 %, con cada uno entre 5 y 70 %." }, 400);
@@ -147,7 +151,7 @@ export async function POST(req: Request) {
   }
   // Cada comida lleva UN solo alimento de origen animal: los equivalentes de origen animal de la comida se juntan en un solo hueco
   // (del subgrupo que más pesa en esa comida). Así no salen platillos con dos carnes.
-  const huecos: Hueco[][] = huecosPorComida(plan)
+  const huecos: Hueco[][] = huecosPorComida(plan, TIEMPOS)
     .map((c) => c.filter((h) => hay(h.subgrupo)))
     .map((c) => {
       const animales = c.filter((h) => h.subgrupo.startsWith("aoa"));
@@ -180,7 +184,7 @@ Qué debes hacer:
 2) Para cada hueco elige UN alimento de la lista de ese hueco, el que mejor represente ese ingrediente en el platillo (para "tacos", la tortilla; para "frijoles", el frijol).
 3) Las colaciones son botanas sencillas que de verdad se combinan (fruta con avena, yogur con fruta, pan con aguacate); sin nombre.
 Reglas:
-- Responde SOLO con JSON: {"comidas":[{"nombre":"Huevos a la mexicana con frijoles","ids":[12,40,7]}, ... 5 comidas en este orden: ${TIEMPOS.join(" | ")}]}.
+- Responde SOLO con JSON: {"comidas":[{"nombre":"Huevos a la mexicana con frijoles","ids":[12,40,7]}, ... ${TIEMPOS.length} ${TIEMPOS.length === 1 ? "comida" : "comidas"} en este orden: ${TIEMPOS.join(" | ")}]}.
 - "ids" lleva un número por hueco, en el mismo orden de los huecos de esa comida, y cada número debe aparecer en la lista de ese hueco. No inventes alimentos ni números.
 - "nombre" solo en Desayuno, Comida y Cena; en las colaciones, null. El nombre solo puede mencionar ingredientes que elegiste en esa comida; si no hay un platillo real posible, usa un nombre simple y honesto (por ejemplo "Pechuga de pollo con arroz y ensalada").
 - Máximo UN alimento de origen animal por comida (una sola carne, pescado, huevo o queso).
@@ -328,7 +332,7 @@ Reglas:
       for (const g of [...new Set(elegidos.map((x) => x.h.subgrupo))]) {
         const delGrupo = elegidos.filter((x) => x.h.subgrupo === g);
         const eqTotal = delGrupo.reduce((n, x) => n + x.h.equivalentes, 0);
-        grupos.push({ titulo: `${SUBGRUPOS[g].nombre} · ${eqTotal} ${eqTotal === 1 ? "equivalente" : "equivalentes"}`, items: delGrupo.map((x) => ({ alimento: x.a.alimento, porcion: porcionTxt(x.a, x.h.equivalentes) })) });
+        grupos.push({ titulo: `${SUBGRUPOS[g].nombre} · ${eqTotal} ${eqTotal === 1 ? "equivalente" : "equivalentes"}`, items: delGrupo.map((x) => ({ alimento: x.a.alimento, porcion: porcionTxt(x.a, x.h.equivalentes), subgrupo: x.h.subgrupo, equivalentes: x.h.equivalentes })) });
       }
       detalle[momento] = elegidos.map(({ h, a }) => ({
         subgrupo: h.subgrupo, subgrupoNombre: SUBGRUPOS[h.subgrupo].nombre, alimento: a.alimento, porcion: porcionTxt(a, h.equivalentes), equivalentes: h.equivalentes,
@@ -422,6 +426,7 @@ Reglas:
       dias,
       totales,
       meta: { kcal, macros },
+      alcance,
       smae: {
         plan: Object.fromEntries((Object.entries(plan) as [SubgrupoId, number][]).map(([g, n]) => [g, { nombre: SUBGRUPOS[g].nombre, equivalentes: n, kcal: SUBGRUPOS[g].kcal, p: SUBGRUPOS[g].p, l: SUBGRUPOS[g].l, hc: SUBGRUPOS[g].hc }])),
         comidas: TIEMPOS.map((momento, i) => ({ momento, huecos: huecos[i].map((h) => ({ subgrupoNombre: SUBGRUPOS[h.subgrupo].nombre, equivalentes: h.equivalentes })) })),

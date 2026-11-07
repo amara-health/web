@@ -48,7 +48,11 @@ export function estructuradosDe(historia: Record<string, unknown> | null | undef
 }
 
 // Un análisis clínico (laboratorio u otra prueba). Un paciente puede tener varios; se guardan en historia.analisis.
-export type Analisis = { parametro: string; fecha: string; resultado: string; referencia: string; interpretacion: string };
+// archivo / archivo_nombre: PDF opcional del estudio; lo pone el servidor al registrar al paciente (ruta en el almacenamiento privado y nombre original).
+export type Analisis = { parametro: string; fecha: string; resultado: string; referencia: string; interpretacion: string; archivo?: string; archivo_nombre?: string };
+export const RUTA_PDF = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.pdf$/;
+export const MAX_PDF_BYTES = 3 * 1024 * 1024; // 3 MB por PDF
+export const MAX_PDF_TOTAL = 4 * 1024 * 1024; // 4 MB por registro (límite habitual de las plataformas de despliegue: 4.5 MB)
 export const ANALISIS_VACIO: Analisis = { parametro: "", fecha: "", resultado: "", referencia: "", interpretacion: "" };
 export const MAX_ANALISIS = 30;
 
@@ -63,7 +67,8 @@ export function limpiarAnalisis(crudo: unknown): Analisis[] | null {
     const fila = { parametro: cortar(a?.parametro, 100), fecha: cortar(a?.fecha, 10), resultado: cortar(a?.resultado, 100), referencia: cortar(a?.referencia, 100), interpretacion: cortar(a?.interpretacion, 500) };
     if (!fila.parametro && !fila.resultado && !fila.fecha && !fila.referencia && !fila.interpretacion) continue; // fila vacía
     if (!fila.parametro || !fila.resultado) return null;
-    lista.push(fila);
+    const archivo = typeof a?.archivo === "string" && RUTA_PDF.test(a.archivo) ? { archivo: a.archivo, archivo_nombre: cortar(a?.archivo_nombre, 120) || "analisis.pdf" } : {};
+    lista.push({ ...fila, ...archivo });
   }
   return lista;
 }

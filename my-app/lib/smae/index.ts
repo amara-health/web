@@ -37,7 +37,7 @@ export type Alimento = { id: number; grupo: SubgrupoId; alimento: string; cantid
 const UNIDADES_OK = /^(taza|tazas|pieza|piezas|pza|pzas|cda|cdas|cdita|cditas|gramos|gramo|g|rebanada|rebanadas|reb|lata|vaso|barra|lonja|lonjas|sobre)$/i;
 const ABREV: Record<string, string> = { taza: "tza", tazas: "tza", pieza: "pza", piezas: "pza", pza: "pza", pzas: "pza", cda: "cda", cdas: "cda", cdita: "cdita", cditas: "cdita", gramos: "gr", gramo: "gr", g: "gr", rebanada: "reb", rebanadas: "reb", reb: "reb" };
 
-const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 // Alimentos que no se ofrecen nunca en un menú: botanas, vísceras, embutidos grasosos, productos de marca y dulces.
 const EXCLUIR = /tocino|longaniza|chorizo|chicharron|orejas|costill|escamol|corazon|higado|sesos|\bpata|patitas|cabeza|pancita|menudenc|molleja|ubre|lengua|tampico|salsa macha|coco de aceite|pellejo|papas (hojuelas|fritas|curly)|oblea|\bdona\b|pastel|bimbo|marinela|gansito|nugget|nuguet|salchicha|peperami|peperoni|pastrami|cheez|velveta|whiz|iguana|armadillo|avestruz|venado|faisan|jumiles|jaiba|\bsats\b|\boruga|chapulin|gusano/;
@@ -151,17 +151,16 @@ export function planDelDia(kcal: number, macros: Macros): PlanEquivalentes {
 }
 
 // ───────────── Reparto por tiempo de comida ─────────────
-export const TIEMPOS = ["Desayuno", "Colación 1", "Comida", "Colación 2 (Pre-entreno)", "Cena"] as const;
-// Peso de cada tiempo de comida por subgrupo: Desayuno, Colación 1, Comida, Colación 2, Cena.
-const PESOS: Partial<Record<SubgrupoId, number[]>> = {
-  verduras: [0.2, 0, 0.4, 0, 0.4],
-  frutas: [0.35, 0.3, 0, 0.35, 0],
-  cereales_sin_grasa: [0.3, 0.1, 0.3, 0.1, 0.2],
-  leguminosas: [0, 0, 0.6, 0, 0.4],
-  aoa_bajo: [0.25, 0, 0.45, 0, 0.3],
-  aoa_moderado: [0.1, 0, 0.5, 0, 0.4],
-  leche_descremada: [0.5, 0, 0, 0.25, 0.25],
-  grasas_sin_proteina: [0.25, 0, 0.4, 0.1, 0.25],
+// Peso de cada tipo de tiempo de comida por subgrupo: [Desayuno, Comida, Cena, cada Colación].
+const PESOS: Partial<Record<SubgrupoId, [number, number, number, number]>> = {
+  verduras: [0.2, 0.4, 0.4, 0],
+  frutas: [0.35, 0, 0, 0.325],
+  cereales_sin_grasa: [0.3, 0.3, 0.2, 0.1],
+  leguminosas: [0, 0.6, 0.4, 0],
+  aoa_bajo: [0.25, 0.45, 0.3, 0],
+  aoa_moderado: [0.1, 0.5, 0.4, 0],
+  leche_descremada: [0.5, 0, 0.25, 0.15],
+  grasas_sin_proteina: [0.25, 0.4, 0.25, 0.08],
 };
 function repartir(total: number, pesos: number[]): number[] {
   const crudo = pesos.map((w) => w * total);
@@ -172,15 +171,39 @@ function repartir(total: number, pesos: number[]): number[] {
   return base;
 }
 export type Hueco = { subgrupo: SubgrupoId; equivalentes: number };
-export function huecosPorComida(plan: PlanEquivalentes): Hueco[][] {
-  const comidas: Hueco[][] = TIEMPOS.map(() => []);
+// momentos: los tiempos de comida de la dieta, en orden (por ejemplo ["Desayuno", "Colación 1", "Comida"]).
+export function huecosPorComida(plan: PlanEquivalentes, momentos: readonly string[]): Hueco[][] {
+  const comidas: Hueco[][] = momentos.map(() => []);
   for (const [id, n] of Object.entries(plan) as [SubgrupoId, number][]) {
-    const reparto = repartir(n, PESOS[id] ?? [0.2, 0.2, 0.2, 0.2, 0.2]);
+    const w = PESOS[id] ?? [0.25, 0.25, 0.25, 0.25];
+    const tipo = (m: string) => (m === "Desayuno" ? w[0] : m === "Comida" ? w[1] : m === "Cena" ? w[2] : w[3]);
+    let pesos = momentos.map(tipo);
+    // Si el subgrupo no tiene peso en ninguno de los tiempos elegidos, se reparte parejo entre los tiempos principales.
+    if (!pesos.some((x) => x > 0)) pesos = momentos.map((m) => (m.startsWith("Colaci") ? 0 : 1));
+    const reparto = repartir(n, pesos);
     reparto.forEach((eq, i) => {
       // Un hueco no pasa de 3 equivalentes: más se divide en dos alimentos.
       let resto = eq;
       while (resto > 0) { const x = Math.min(3, resto); comidas[i].push({ subgrupo: id, equivalentes: x }); resto -= x; }
     });
   }
+  // Ningún tiempo de comida queda vacío: si alguno no recibió nada, se le pasa 1 equivalente de otro tiempo.
+  momentos.forEach((m, i) => {
+    if (comidas[i].length) return;
+    const preferidos: SubgrupoId[] = m.startsWith("Colaci") ? ["frutas", "cereales_sin_grasa", "leche_descremada"] : ["verduras", "aoa_bajo", "cereales_sin_grasa"];
+    for (const sub of preferidos) {
+      let donante: { j: number; k: number } | null = null;
+      comidas.forEach((hs, j) => hs.forEach((h, k) => {
+        if (j !== i && h.subgrupo === sub && (h.equivalentes > 1 || hs.length > 1) && (!donante || h.equivalentes > comidas[donante.j][donante.k].equivalentes)) donante = { j, k };
+      }));
+      if (donante) {
+        const d = donante as { j: number; k: number };
+        const h = comidas[d.j][d.k];
+        if (h.equivalentes > 1) h.equivalentes -= 1; else comidas[d.j].splice(d.k, 1);
+        comidas[i].push({ subgrupo: sub, equivalentes: 1 });
+        return;
+      }
+    }
+  });
   return comidas;
 }

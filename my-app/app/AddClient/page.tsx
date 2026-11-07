@@ -5,15 +5,21 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BloqueSalud } from "@/components/CamposSalud";
 import { TablaFrecuencia } from "@/components/TablaFrecuencia";
-import { ANALISIS_VACIO, FRECUENCIA_VACIA, MAX_ANALISIS, SECCIONES, limpiarAnalisis, slug, type Analisis, type Frecuencia } from "@/lib/historia";
+import { ANALISIS_VACIO, FRECUENCIA_VACIA, MAX_ANALISIS, MAX_PDF_BYTES, MAX_PDF_TOTAL, SECCIONES, limpiarAnalisis, slug, type Analisis, type Frecuencia } from "@/lib/historia";
 
-async function guardarCliente(datos: Record<string, unknown>): Promise<{ contrasena?: string; error?: string }> {
+// Si algún análisis lleva PDF, se envía como multipart: "datos" (JSON) + "pdf_<posición del análisis>".
+async function guardarCliente(datos: Record<string, unknown>, pdfs: Map<number, File> = new Map()): Promise<{ contrasena?: string; error?: string }> {
   try {
-    const res = await fetch("/api/clientes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(datos),
-    });
+    let init: RequestInit;
+    if (pdfs.size) {
+      const fd = new FormData();
+      fd.append("datos", JSON.stringify(datos));
+      for (const [i, f] of pdfs) fd.append(`pdf_${i}`, f, f.name);
+      init = { method: "POST", body: fd };
+    } else {
+      init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) };
+    }
+    const res = await fetch("/api/clientes", init);
     const json = await res.json().catch(() => ({}));
     if (!res.ok) return { error: json.error ?? "No pudimos guardar al paciente. Inténtalo de nuevo." };
     return { contrasena: json.contrasenaTemporal };
@@ -37,6 +43,7 @@ export default function AddClient() {
   const [aviso, setAviso] = useState("");
   const [contrasena, setContrasena] = useState("");
   const [analisis, setAnalisis] = useState<Analisis[]>([]);
+  const [pdfsAnalisis, setPdfsAnalisis] = useState<(File | null)[]>([]); // un PDF opcional por análisis, en la misma posición
   const [condiciones, setCondiciones] = useState<string[]>([]);
   const [alergias, setAlergias] = useState<string[]>([]);
   const [intolerancias, setIntolerancias] = useState<string[]>([]);
@@ -59,6 +66,7 @@ export default function AddClient() {
   function terminar() {
     setContrasena("");
     setAnalisis([]);
+    setPdfsAnalisis([]);
     setCondiciones([]);
     setAlergias([]);
     setIntolerancias([]);
@@ -72,8 +80,14 @@ export default function AddClient() {
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const datos: Record<string, unknown> = Object.fromEntries(new FormData(e.currentTarget).entries());
-    const limpios = limpiarAnalisis(analisis);
+    // Una fila sin datos ni PDF se ignora; una fila con PDF debe traer parámetro y resultado.
+    const filas = analisis.map((a, i) => ({ a, pdf: pdfsAnalisis[i] ?? null })).filter(({ a, pdf }) => pdf || Object.values(a).some((v) => String(v).trim()));
+    const limpios = limpiarAnalisis(filas.map((f) => f.a));
     if (limpios === null) return setError("Cada análisis necesita al menos el parámetro y el resultado.");
+    const pdfs = new Map<number, File>();
+    filas.forEach((f, j) => { if (f.pdf) pdfs.set(j, f.pdf); });
+    if ([...pdfs.values()].some((f) => f.size > MAX_PDF_BYTES)) return setError("Cada PDF debe pesar máximo 3 MB.");
+    if ([...pdfs.values()].reduce((n, f) => n + f.size, 0) > MAX_PDF_TOTAL) return setError("Los PDF juntos deben pesar máximo 4 MB.");
     if (limpios.length) datos.analisis = limpios;
     if (condiciones.length) datos.condiciones = condiciones;
     if (alergias.length) datos.alergias = alergias;
@@ -82,7 +96,7 @@ export default function AddClient() {
     if (conDatos.length) datos.frecuencia_consumo = conDatos;
     setGuardando(true);
     setError("");
-    const r = await guardarCliente(datos);
+    const r = await guardarCliente(datos, pdfs);
     setGuardando(false);
     if (r.error || !r.contrasena) return setError(r.error ?? "No pudimos guardar al paciente. Inténtalo de nuevo.");
     setContrasena(r.contrasena);
@@ -139,7 +153,24 @@ export default function AddClient() {
                         <textarea id={`an-int-${i}`} rows={2} value={a.interpretacion} onChange={(e) => cambiarAnalisis(i, "interpretacion", e.target.value)} maxLength={500} className={inputClase} />
                       </div>
                       <div className="sm:col-span-2">
-                        <button type="button" onClick={() => setAnalisis((l) => l.filter((_, j) => j !== i))} className="text-sm font-medium text-stone-500 underline-offset-4 hover:text-stone-900 hover:underline">
+                        <label htmlFor={`an-pdf-${i}`} className="mb-1 block text-sm font-medium">PDF del estudio (opcional)</label>
+                        <input
+                          id={`an-pdf-${i}`}
+                          type="file"
+                          accept="application/pdf,.pdf"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] ?? null;
+                            if (f && (f.type !== "application/pdf" && !/\.pdf$/i.test(f.name))) { e.target.value = ""; return setError("Solo se permiten archivos PDF."); }
+                            if (f && f.size > MAX_PDF_BYTES) { e.target.value = ""; return setError("Cada PDF debe pesar máximo 3 MB."); }
+                            setError("");
+                            setPdfsAnalisis((l) => { const n = [...l]; n[i] = f; return n; });
+                          }}
+                          className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-stone-200 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-semibold hover:file:border-emerald-700"
+                        />
+                        <p className="mt-1 text-xs text-stone-500">Solo PDF, máximo 3 MB por archivo.</p>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <button type="button" onClick={() => { setAnalisis((l) => l.filter((_, j) => j !== i)); setPdfsAnalisis((l) => l.filter((_, j) => j !== i)); }} className="text-sm font-medium text-stone-500 underline-offset-4 hover:text-stone-900 hover:underline">
                           Quitar este análisis
                         </button>
                       </div>

@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generarContrasena, HORAS_DE_VIGENCIA } from "@/lib/contrasena";
 import { cifrar } from "@/lib/cifrado";
-import { CONDICIONES, limpiarAnalisis, limpiarFrecuencia, limpiarLista } from "@/lib/historia";
+import { randomUUID } from "node:crypto";
+import { CONDICIONES, MAX_PDF_BYTES, MAX_PDF_TOTAL, limpiarAnalisis, limpiarFrecuencia, limpiarLista, type Analisis } from "@/lib/historia";
 
 const OBLIGATORIOS = [
   "nombre_del_paciente", "apellido_del_paciente", "fecha_de_nacimiento", "genero", "colonia", "municipio",
@@ -19,7 +20,16 @@ export async function POST(req: Request) {
   const { data: perfil } = await supabase.from("perfiles").select("rol").eq("id", user.id).maybeSingle();
   if (perfil?.rol !== "nutriologo") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
 
-  const datos = await req.json().catch(() => null);
+  // Llega como JSON o, si hay PDF de algún análisis, como multipart: "datos" (JSON) + "pdf_0", "pdf_1"... (uno por análisis, en el mismo orden).
+  let datos: Record<string, unknown> | null = null;
+  const pdfs = new Map<number, File>();
+  if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
+    const fd = await req.formData().catch(() => null);
+    try { datos = fd ? JSON.parse(String(fd.get("datos") ?? "")) : null; } catch { datos = null; }
+    if (fd) for (const [k, v] of fd.entries()) { const m = /^pdf_(\d+)$/.exec(k); if (m && typeof v !== "string") pdfs.set(Number(m[1]), v); }
+  } else {
+    datos = await req.json().catch(() => null);
+  }
   if (!datos || typeof datos !== "object") return NextResponse.json({ error: "Datos no válidos" }, { status: 400 });
 
   const faltan = OBLIGATORIOS.filter((k) => !String(datos[k] ?? "").trim());
@@ -39,6 +49,20 @@ export async function POST(req: Request) {
   if (!/^\d{5}$/.test(codigoPostal)) {
     return NextResponse.json({ error: "El código postal debe tener 5 dígitos." }, { status: 400 });
   }
+
+  // PDF de los análisis: se validan antes de crear nada (tipo, tamaño y que de verdad sea un PDF).
+  const analisisPrevio = limpiarAnalisis(datos.analisis);
+  let totalPdf = 0;
+  const bytesPdf = new Map<number, Uint8Array>();
+  for (const [i, f] of pdfs) {
+    if (!analisisPrevio || i >= analisisPrevio.length) return NextResponse.json({ error: "Un PDF no corresponde a ningún análisis." }, { status: 400 });
+    if (f.size > MAX_PDF_BYTES) return NextResponse.json({ error: "Cada PDF debe pesar máximo 3 MB." }, { status: 400 });
+    const b = new Uint8Array(await f.arrayBuffer());
+    if (String.fromCharCode(...b.slice(0, 5)) !== "%PDF-") return NextResponse.json({ error: "Solo se permiten archivos PDF." }, { status: 400 });
+    totalPdf += b.length;
+    bytesPdf.set(i, b);
+  }
+  if (totalPdf > MAX_PDF_TOTAL) return NextResponse.json({ error: "Los PDF juntos deben pesar máximo 4 MB." }, { status: 400 });
 
   const contrasena = generarContrasena();
   const admin = createAdminClient();
@@ -64,7 +88,8 @@ export async function POST(req: Request) {
     .update({ debe_cambiar_contrasena: true, contrasena_temporal_vence: vence })
     .eq("id", creado.user.id);
 
-  const analisis = limpiarAnalisis(datos.analisis);
+  // Las rutas de archivo nunca se aceptan del navegador: las asigna este servidor al subir los PDF.
+  const analisis: Analisis[] | null = analisisPrevio?.map((a) => ({ parametro: a.parametro, fecha: a.fecha, resultado: a.resultado, referencia: a.referencia, interpretacion: a.interpretacion })) ?? null;
   if (analisis === null) {
     return NextResponse.json({ error: "Cada análisis necesita al menos el parámetro y el resultado." }, { status: 400 });
   }
@@ -122,6 +147,29 @@ export async function POST(req: Request) {
       { error: duplicado ? "Ese correo ya está registrado." : "No se pudo guardar al paciente." },
       { status: duplicado ? 409 : 500 }
     );
+  }
+
+  // PDF de los análisis: se suben al almacenamiento privado y su ruta se guarda en el análisis correspondiente.
+  if (bytesPdf.size) {
+    const subidos: string[] = [];
+    let falla = false;
+    for (const [i, b] of bytesPdf) {
+      const ruta = `${cliente.id}/${randomUUID()}.pdf`;
+      const { error: errSubida } = await admin.storage.from("analisis").upload(ruta, b, { contentType: "application/pdf", upsert: false });
+      if (errSubida) { console.error("Alta de paciente: no se pudo subir un PDF:", errSubida.message); falla = true; break; }
+      subidos.push(ruta);
+      analisis[i] = { ...analisis[i], archivo: ruta, archivo_nombre: (pdfs.get(i)?.name ?? "analisis.pdf").replace(/[^\w .()-]/g, "_").slice(0, 120) || "analisis.pdf" };
+    }
+    if (!falla) {
+      const { error: errHist } = await admin.from("clientes").update({ historia: { ...historia, analisis } }).eq("id", cliente.id);
+      if (errHist) { console.error("Alta de paciente: no se pudo guardar la ruta de los PDF:", errHist.message); falla = true; }
+    }
+    if (falla) {
+      if (subidos.length) await admin.storage.from("analisis").remove(subidos);
+      await supabase.from("clientes").delete().eq("id", cliente.id);
+      await admin.auth.admin.deleteUser(creado.user.id);
+      return NextResponse.json({ error: "No se pudo guardar el PDF de un análisis. Inténtalo de nuevo." }, { status: 500 });
+    }
   }
 
   // Se guarda cifrada para que el nutriólogo pueda consultarla después. Si falla, igual se entrega ahora.

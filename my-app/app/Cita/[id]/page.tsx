@@ -3,13 +3,14 @@
 import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import type { SubgrupoId } from "@/lib/smae";
 import { createClient } from "@/lib/supabase/client";
 import { CAMPOS_MEDIDAS, COLUMNAS_MEDIDAS, COLUMNAS_OBLIGATORIAS, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
 import { CamposMedidas } from "@/components/CamposMedidas";
 import Ventana from "@/components/Ventana";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { estructuradosDe } from "@/lib/historia";
-import { detalleDe, type DietaGen } from "@/lib/dieta";
+import { ALCANCE_COMPLETO, MAX_COLACIONES, TIEMPOS_PRINCIPALES, detalleDe, type DietaGen, type TiempoPrincipal } from "@/lib/dieta";
 import { revisarAlergias, type AlertaAlergia } from "@/lib/alergias";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
 import { ACTIVIDADES, KCAL_MAX, KCAL_MIN, MACROS_POR_OBJETIVO, OBJETIVOS, desglosarKcal, gramosDe, macrosValidos, type ActividadId, type ObjetivoId } from "@/lib/calorias";
@@ -68,8 +69,20 @@ function CitaContenido() {
   const [kcalEdit, setKcalEdit] = useState<string | null>(null);
   const [macroEdit, setMacroEdit] = useState<{ p: string; c: string; g: string } | null>(null);
   const [notaDieta, setNotaDieta] = useState("");
+  const [tiemposSel, setTiemposSel] = useState<TiempoPrincipal[]>(ALCANCE_COMPLETO.tiempos);
+  const [colaciones, setColaciones] = useState(ALCANCE_COMPLETO.colaciones);
   const [dietaGen, setDietaGen] = useState<DietaGen | null>(null);
   const [porcionesEditadas, setPorcionesEditadas] = useState(false);
+  // El catálogo de alimentos (más de 1,800) se carga solo cuando hay una dieta que editar.
+  const [cat, setCat] = useState<typeof import("@/lib/smae") | null>(null);
+  useEffect(() => {
+    if (dietaGen && !cat) void import("@/lib/smae").then(setCat);
+  }, [dietaGen, cat]);
+  const [agregando, setAgregando] = useState<{ dia: string; ic: number } | null>(null);
+  const [nuevoSub, setNuevoSub] = useState<SubgrupoId | "">("");
+  const [nuevoBusca, setNuevoBusca] = useState("");
+  const [nuevoId, setNuevoId] = useState("");
+  const [nuevoPorcion, setNuevoPorcion] = useState("");
   const [dietaGuardada, setDietaGuardada] = useState<{ fecha: string } | null>(null);
 
   const cargar = useCallback(async () => {
@@ -130,6 +143,45 @@ function CitaContenido() {
   const conDetalle = (c: DietaGen["dias"][string][number], grupos: typeof c.grupos) => ({ ...c, grupos, detalle: detalleDe({ nombre: c.nombre, grupos }) });
   const cambiarItem = (dia: string, ic: number, ig: number, ii: number, campo: "porcion", valor: string) =>
     editarComida(dia, ic, (c) => conDetalle(c, c.grupos.map((g, gi) => (gi !== ig ? g : { ...g, items: g.items.map((it, k) => (k === ii ? { ...it, [campo]: valor } : it)) }))));
+  const tituloGrupo = (sub: string, eq: number) => `${cat?.SUBGRUPOS[sub as SubgrupoId]?.nombre ?? sub} · ${eq} ${eq === 1 ? "equivalente" : "equivalentes"}`;
+  // Cambia el ingrediente por otro del mismo subgrupo; la cantidad se recalcula con los mismos equivalentes.
+  function cambiarAlimento(dia: string, ic: number, ig: number, ii: number, idAlimento: number) {
+    const a = cat?.ALIMENTO_POR_ID.get(idAlimento);
+    if (!a) return;
+    editarComida(dia, ic, (c) => conDetalle(c, c.grupos.map((g, gi) => (gi !== ig ? g : { ...g, items: g.items.map((it, k) => (k === ii ? { ...it, alimento: a.alimento, porcion: cat!.porcionTxt(a, it.equivalentes ?? 1) } : it)) }))));
+  }
+  function quitarItem(dia: string, ic: number, ig: number, ii: number) {
+    editarComida(dia, ic, (c) =>
+      conDetalle(
+        c,
+        c.grupos.flatMap((g, gi) => {
+          if (gi !== ig) return [g];
+          const quitado = g.items[ii];
+          const items = g.items.filter((_, k) => k !== ii);
+          if (!items.length) return [];
+          const sub = quitado?.subgrupo;
+          const eq = sub ? items.reduce((n, x) => n + (x.equivalentes ?? 0), 0) : 0;
+          return [sub && eq > 0 ? { ...g, titulo: tituloGrupo(sub, eq), items } : { ...g, items }];
+        })
+      )
+    );
+  }
+  function agregarItem(dia: string, ic: number, idAlimento: number, porcion: string) {
+    const a = cat?.ALIMENTO_POR_ID.get(idAlimento);
+    if (!a) return;
+    const nuevo = { alimento: a.alimento, porcion: porcion.trim() || cat!.porcionTxt(a, 1), subgrupo: a.grupo, equivalentes: 1 };
+    editarComida(dia, ic, (c) => {
+      const ig = c.grupos.findIndex((g) => g.items.some((x) => x.subgrupo === a.grupo));
+      if (ig < 0) return conDetalle(c, [...c.grupos, { titulo: tituloGrupo(a.grupo, 1), items: [nuevo] }]);
+      return conDetalle(c, c.grupos.map((g, gi) => {
+        if (gi !== ig) return g;
+        const items = [...g.items, nuevo];
+        return { ...g, titulo: tituloGrupo(a.grupo, items.reduce((n, x) => n + (x.equivalentes ?? 0), 0)), items };
+      }));
+    });
+  }
+  const cambiarNombre = (dia: string, ic: number, valor: string) =>
+    editarComida(dia, ic, (c) => ({ ...c, nombre: valor.trim() ? valor.slice(0, 80) : null, detalle: detalleDe({ nombre: valor.trim() ? valor : null, grupos: c.grupos }) }));
 
   async function guardarMotivo() {
     if (!paciente) return;
@@ -193,6 +245,7 @@ function CitaContenido() {
     const kcal = Number(kcalTxt);
     if (!Number.isInteger(kcal) || kcal < KCAL_MIN || kcal > KCAL_MAX) return setError(`Escribe la meta diaria de calorías (entre ${KCAL_MIN} y ${KCAL_MAX}).`);
     if (!macrosValidos(macrosNum)) return setError("El reparto de macronutrientes debe sumar 100 %, con cada uno entre 5 y 70 %.");
+    if (!tiemposSel.length) return setError("Elige al menos un tiempo de comida: Desayuno, Comida o Cena.");
     setGenerando(true);
     setError("");
     setDietaGen(null);
@@ -202,7 +255,7 @@ function CitaContenido() {
       const res = await fetch("/api/dietas/generar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clienteId: paciente.id, objetivo, actividad, kcal, nota: notaDieta.trim(), macros: macrosNum }),
+        body: JSON.stringify({ clienteId: paciente.id, objetivo, actividad, kcal, nota: notaDieta.trim(), macros: macrosNum, alcance: { tiempos: tiemposSel, colaciones } }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "No se pudo generar la dieta. Inténtalo de nuevo.");
@@ -399,7 +452,7 @@ function CitaContenido() {
                     Ver el proceso y las fórmulas de esta dieta
                   </button>
                   <p className="mt-3 text-stone-500">{dietaGen.resumen}</p>
-                  <p className="mt-1 text-sm text-stone-500">Revisa la dieta y ajusta las porciones o los alimentos si lo deseas. Se guarda en el último paso.</p>
+                  <p className="mt-1 text-sm text-stone-500">Revisa la dieta: puedes cambiar los ingredientes, eliminarlos, agregar nuevos y ajustar las porciones. Si cambias ingredientes, revisa también el nombre del platillo. Se guarda en el último paso.</p>
                   {aviso && <p role="status" className="mt-3 rounded-xl bg-orange-500/15 px-4 py-3 text-sm">{aviso}</p>}
                   {alertas.length > 0 && (
                     <div role="alert" className="mt-3 rounded-xl bg-red-50 p-4 text-sm text-red-500">
@@ -407,13 +460,13 @@ function CitaContenido() {
                       <ul className="mt-1 list-disc space-y-0.5 pl-5">
                         {alertas.map((a, i) => <li key={i}>{a.dia} · {a.momento}: {a.alimento} ({a.motivo})</li>)}
                       </ul>
-                      <p className="mt-2">Los alimentos no se editan: usa "Generar otra dieta" para obtener otras opciones. La revisión es automática y no detecta todas las variantes: la revisión final es tuya.</p>
+                      <p className="mt-2">Cambia o elimina esos ingredientes aquí mismo, o usa "Generar otra dieta". La revisión es automática y no detecta todas las variantes: la revisión final es tuya.</p>
                     </div>
                   )}
                   {dietaGen.meta && (
                     <p className="mt-3 text-sm text-stone-500">
                       Meta: {dietaGen.meta.kcal} kcal · P {dietaGen.meta.macros.p} % · C {dietaGen.meta.macros.c} % · G {dietaGen.meta.macros.g} %
-                      {porcionesEditadas && dietaGen.totales && " · Los totales por día se calcularon con los equivalentes del SMAE y no se recalculan al editar porciones."}
+                      {porcionesEditadas && dietaGen.totales && " · Los totales por día se calcularon con los equivalentes del SMAE y no se recalculan al editar porciones o ingredientes."}
                     </p>
                   )}
                   <div className="mt-4 space-y-2">
@@ -431,20 +484,46 @@ function CitaContenido() {
                           {comidas.map((c, ci) => (
                             <div key={c.momento}>
                               <p className="text-sm font-semibold text-emerald-700">{c.momento}</p>
-                              {c.nombre && <p className="mt-0.5 font-semibold">{c.nombre}</p>}
+                              <input
+                                aria-label={`Nombre del platillo (${dia}, ${c.momento})`}
+                                value={c.nombre ?? ""}
+                                onChange={(e) => cambiarNombre(dia, ci, e.target.value)}
+                                maxLength={80}
+                                placeholder="Nombre del platillo (opcional)"
+                                className="mt-1 w-full rounded-lg border border-transparent bg-transparent px-1 py-0.5 font-semibold hover:border-stone-200 focus:border-emerald-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
+                              />
                               {c.grupos.map((g, gi) => (
                                 <div key={gi} className="mt-2">
                                   {g.titulo && <p className="text-sm italic text-stone-500">{g.titulo}</p>}
                                   <ul className="mt-1 space-y-2">
                                     {g.items.map((it, ii) => (
-                                      <li key={ii} className="flex items-center gap-2">
-                                        <span
-                                          className={`min-w-0 flex-1 rounded-lg px-3 py-1.5 text-sm ${
-                                            clavesAlerta.has(`${dia}|${c.momento}|${it.alimento}`) ? "bg-red-50 font-semibold text-red-500" : "bg-stone-50"
-                                          }`}
-                                        >
-                                          {it.alimento}
-                                        </span>
+                                      <li key={ii} className="flex flex-wrap items-center gap-2">
+                                        {cat && it.subgrupo ? (
+                                          <select
+                                            aria-label={`Ingrediente (${dia}, ${c.momento}): ${it.alimento}`}
+                                            value={String(cat.CATALOGO.find((a) => a.grupo === it.subgrupo && a.alimento === it.alimento)?.id ?? "actual")}
+                                            onChange={(e) => cambiarAlimento(dia, ci, gi, ii, Number(e.target.value))}
+                                            className={`min-w-0 flex-1 rounded-lg border px-3 py-1.5 text-sm focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
+                                              clavesAlerta.has(`${dia}|${c.momento}|${it.alimento}`) ? "border-red-500 bg-red-50 font-semibold text-red-500" : "border-stone-200 bg-stone-50"
+                                            }`}
+                                          >
+                                            {!cat.CATALOGO.some((a) => a.grupo === it.subgrupo && a.alimento === it.alimento) && <option value="actual">{it.alimento}</option>}
+                                            <optgroup label="Comunes">
+                                              {cat.CATALOGO.filter((a) => a.grupo === it.subgrupo && a.comun).map((a) => <option key={a.id} value={a.id}>{a.alimento}</option>)}
+                                            </optgroup>
+                                            <optgroup label="Otros">
+                                              {cat.CATALOGO.filter((a) => a.grupo === it.subgrupo && !a.comun).map((a) => <option key={a.id} value={a.id}>{a.alimento}</option>)}
+                                            </optgroup>
+                                          </select>
+                                        ) : (
+                                          <span
+                                            className={`min-w-0 flex-1 rounded-lg px-3 py-1.5 text-sm ${
+                                              clavesAlerta.has(`${dia}|${c.momento}|${it.alimento}`) ? "bg-red-50 font-semibold text-red-500" : "bg-stone-50"
+                                            }`}
+                                          >
+                                            {it.alimento}
+                                          </span>
+                                        )}
                                         <input
                                           aria-label={`Porción de ${it.alimento} (${dia}, ${c.momento})`}
                                           value={it.porcion}
@@ -452,11 +531,54 @@ function CitaContenido() {
                                           maxLength={40}
                                           className="w-28 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
                                         />
+                                        <button
+                                          type="button"
+                                          onClick={() => quitarItem(dia, ci, gi, ii)}
+                                          aria-label={`Eliminar ${it.alimento} (${dia}, ${c.momento})`}
+                                          className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-sm font-semibold text-red-500 transition hover:border-red-500 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                                        >
+                                          ✕
+                                        </button>
                                       </li>
                                     ))}
                                   </ul>
                                 </div>
                               ))}
+                              {agregando?.dia === dia && agregando.ic === ci ? (
+                                <div className="mt-3 space-y-2 rounded-xl border border-emerald-700/30 bg-emerald-50 p-3">
+                                  <p className="text-sm font-semibold">Agregar ingrediente a {c.momento}</p>
+                                  <select aria-label="Grupo del ingrediente nuevo" value={nuevoSub} onChange={(e) => { setNuevoSub(e.target.value as SubgrupoId | ""); setNuevoId(""); setNuevoPorcion(""); }} className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm">
+                                    <option value="">Elige un grupo de alimentos</option>
+                                    {cat && (Object.keys(cat.SUBGRUPOS) as SubgrupoId[]).filter((g) => cat.CATALOGO.some((a) => a.grupo === g)).map((g) => <option key={g} value={g}>{cat.SUBGRUPOS[g].nombre}</option>)}
+                                  </select>
+                                  {nuevoSub && cat && (
+                                    <>
+                                      <input aria-label="Buscar ingrediente" value={nuevoBusca} onChange={(e) => setNuevoBusca(e.target.value)} placeholder="Buscar (por ejemplo: pollo)" className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm" />
+                                      <select
+                                        aria-label="Ingrediente nuevo"
+                                        value={nuevoId}
+                                        onChange={(e) => { setNuevoId(e.target.value); const a = cat.ALIMENTO_POR_ID.get(Number(e.target.value)); setNuevoPorcion(a ? cat.porcionTxt(a, 1) : ""); }}
+                                        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm"
+                                      >
+                                        <option value="">Elige un ingrediente</option>
+                                        {cat.CATALOGO.filter((a) => a.grupo === nuevoSub && (!nuevoBusca.trim() || cat.sinAcentos(a.alimento).includes(cat.sinAcentos(nuevoBusca.trim())))).sort((x, y) => Number(y.comun) - Number(x.comun)).slice(0, 150).map((a) => <option key={a.id} value={a.id}>{a.alimento}</option>)}
+                                      </select>
+                                      <div className="flex items-center gap-2">
+                                        <label htmlFor="porcion-nueva" className="text-sm">Porción</label>
+                                        <input id="porcion-nueva" value={nuevoPorcion} onChange={(e) => setNuevoPorcion(e.target.value)} maxLength={40} className="w-32 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm" />
+                                      </div>
+                                    </>
+                                  )}
+                                  <div className="flex gap-2">
+                                    <button type="button" disabled={!nuevoId} onClick={() => { agregarItem(dia, ci, Number(nuevoId), nuevoPorcion); setAgregando(null); }} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">Agregar</button>
+                                    <button type="button" onClick={() => setAgregando(null)} className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm font-semibold">Cancelar</button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <button type="button" disabled={!cat} onClick={() => { setAgregando({ dia, ic: ci }); setNuevoSub(""); setNuevoBusca(""); setNuevoId(""); setNuevoPorcion(""); }} className="mt-2 text-sm font-semibold text-emerald-700 hover:underline disabled:opacity-50">
+                                  + Agregar ingrediente
+                                </button>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -508,6 +630,27 @@ function CitaContenido() {
                     {macroEdit !== null && (
                       <button type="button" onClick={() => setMacroEdit(null)} className="mt-1 text-sm font-medium text-emerald-700 hover:underline">Usar el reparto sugerido para este objetivo</button>
                     )}
+                  </fieldset>
+                  <fieldset>
+                    <legend className="mb-1 text-sm font-medium">Tiempos de comida</legend>
+                    <div className="flex flex-wrap gap-x-5 gap-y-2">
+                      {TIEMPOS_PRINCIPALES.map((t) => (
+                        <label key={t} className="flex cursor-pointer items-center gap-2 text-base">
+                          <input
+                            type="checkbox"
+                            checked={tiemposSel.includes(t)}
+                            onChange={(e) => setTiemposSel((prev) => (e.target.checked ? TIEMPOS_PRINCIPALES.filter((x) => x === t || prev.includes(x)) : prev.filter((x) => x !== t)))}
+                            className="h-5 w-5 accent-emerald-700"
+                          />
+                          {t}
+                        </label>
+                      ))}
+                    </div>
+                    <p className={`mt-1 text-sm ${tiemposSel.length ? "text-stone-500" : "text-red-500"}`}>Elige al menos uno.</p>
+                    <label htmlFor="colaciones" className="mb-1 mt-3 block text-sm font-medium">Número de colaciones</label>
+                    <select id="colaciones" value={colaciones} onChange={(e) => setColaciones(Number(e.target.value))} className={`${inputClase} w-28`}>
+                      {Array.from({ length: MAX_COLACIONES + 1 }, (_, n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
                   </fieldset>
                   <button type="button" onClick={() => setVerCalculo(true)} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-emerald-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
                     Ver cómo se calcularon estos datos
