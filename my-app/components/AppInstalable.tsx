@@ -19,7 +19,8 @@ export default function AppInstalable() {
     const esIos = /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
     setIos(esIos);
     if (esIos) setOculto(false);
-    const alt = (e: Event) => { e.preventDefault(); setEvento(e as EventoInstalar); setOculto(false); };
+    // Se guarda también en window para que el botón "Descargar app" de la página de inicio pueda usar el mismo evento.
+    const alt = (e: Event) => { e.preventDefault(); (window as unknown as { __amaraInstalar?: Event }).__amaraInstalar = e; window.dispatchEvent(new Event("amara-instalar-listo")); setEvento(e as EventoInstalar); setOculto(false); };
     window.addEventListener("beforeinstallprompt", alt);
     return () => window.removeEventListener("beforeinstallprompt", alt);
   }, []);

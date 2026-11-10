@@ -3,6 +3,7 @@
 import { useEffect, useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import BotonDescargarApp from "@/components/BotonDescargarApp";
 
 type Modo = "login" | "registro";
 
@@ -154,12 +155,15 @@ export default function Start() {
     <div className="min-h-screen bg-stone-50 font-sans text-base text-stone-900">
       <header className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
         <span className="text-xl font-semibold text-emerald-700">Amara</span>
+        <div className="flex items-center gap-2">
+        <BotonDescargarApp />
         <button
           onClick={abrirModal}
           className="rounded-xl border border-stone-200 bg-white px-4 py-2 text-sm font-semibold text-stone-900 shadow-sm transition hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
         >
           Soy nutriólogo
         </button>
+        </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-5">
