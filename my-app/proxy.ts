@@ -64,6 +64,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Excluye la API (cada ruta valida su propia sesión) y los archivos estáticos.
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|icon|apple-icon|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // Excluye la API (cada ruta valida su propia sesión), los archivos estáticos y los de la app instalable (manifest, service worker, pantalla sin conexión).
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest|sw.js|offline.html|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };
