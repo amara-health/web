@@ -9,11 +9,16 @@ export async function GET() {
   const admin = createAdminClient();
   const [n, c, m, ci, d] = await Promise.all([
     admin.from("perfiles").select("id, nombre, apellido").eq("rol", "nutriologo"),
-    admin.from("clientes").select("id, nutriologo_id, genero, edad, estado_civil, historia"),
+    // La edad no es una columna de "clientes" (se calcula en la vista clientes_v).
+    admin.from("clientes_v").select("id, nutriologo_id, genero, edad, estado_civil, historia"),
     admin.from("medidas").select("cliente_id, tipo, peso, imc, c_cintura, created_at"),
     admin.from("citas").select("nutriologo_id, estado, satisfaccion"),
     admin.from("dietas").select("kcal, objetivo, alcance"),
   ]);
-  if (n.error || c.error || m.error || ci.error || d.error) return NextResponse.json({ error: "No se pudieron cargar las estadísticas." }, { status: 500 });
+  const fallo = n.error || c.error || m.error || ci.error || d.error;
+  if (fallo) {
+    console.error("Estadísticas: error de consulta:", fallo.message);
+    return NextResponse.json({ error: "No se pudieron cargar las estadísticas." }, { status: 500 });
+  }
   return NextResponse.json(calcularEstadisticas({ nutriologos: n.data ?? [], clientes: c.data ?? [], medidas: m.data ?? [], citas: ci.data ?? [], dietas: d.data ?? [] }), { headers: { "Cache-Control": "no-store" } });
 }
