@@ -33,8 +33,11 @@ export async function proxy(request: NextRequest) {
   // getUser valida la sesión con Supabase; getSession solo lee la cookie y no es seguro para decidir accesos.
   const { data: { user } } = await supabase.auth.getUser();
 
-  // Sin sesión: solo la landing es pública.
-  if (!user) return pathname === "/start" || pathname === "/" ? respuesta : redirigir("/start");
+  // Recuperar contraseña: el enlace del correo abre /restablecer-contrasena con o sin sesión (la sesión de recuperación se crea ahí mismo).
+  if (pathname === "/restablecer-contrasena") return respuesta;
+
+  // Sin sesión: solo la landing y la página para pedir el enlace de recuperación son públicas.
+  if (!user) return pathname === "/start" || pathname === "/" || pathname === "/olvide-contrasena" ? respuesta : redirigir("/start");
 
   const { data: perfil } = await supabase
     .from("perfiles")

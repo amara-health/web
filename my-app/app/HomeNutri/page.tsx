@@ -16,9 +16,11 @@ const FRASES = [
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const SEMANA = ["L", "M", "X", "J", "V", "S", "D"];
 
+import { enlaceRecordatorio } from "@/lib/whatsapp";
+import QrCobro from "@/components/QrCobro";
 const capitalizar = (t: string) => (t ? t.charAt(0).toLocaleUpperCase("es-MX") + t.slice(1).toLocaleLowerCase("es-MX") : t);
 const nombreCompleto = (c: { nombre: string; apellido?: string | null }) => `${c.nombre} ${c.apellido ?? ""}`.trim();
-type Cita = { id: string; pacienteId: string; fecha: string; hora: string; cliente: string; estado: string; monto: number | null; pagado: boolean; metodo: string | null };
+type Cita = { id: string; pacienteId: string; telefono: string; fechaHora: string; fecha: string; hora: string; cliente: string; estado: string; monto: number | null; pagado: boolean; metodo: string | null };
 const METODOS = [["efectivo", "Efectivo"], ["transferencia", "Transferencia"], ["tarjeta", "Tarjeta"]] as const;
 const Palomita = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Cita concluida">
@@ -27,7 +29,7 @@ const Palomita = () => (
 );
 const dinero = (n: number) => n.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 type Perfil = { nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; link_cobro: string | null };
-type FilaCita = { id: string; cliente_id: string; fecha_hora: string; estado: string; monto: number | null; pago_estado: string; pago_metodo: string | null; clientes: { nombre: string; apellido: string } | { nombre: string; apellido: string }[] | null };
+type FilaCita = { id: string; cliente_id: string; fecha_hora: string; estado: string; monto: number | null; pago_estado: string; pago_metodo: string | null; clientes: { nombre: string; apellido: string; telefono: string | null } | { nombre: string; apellido: string; telefono: string | null }[] | null };
 
 const claveDia = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const hora = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -81,7 +83,7 @@ export default function HomeNutri() {
       const [p, c, ci] = await Promise.all([
         supabase.from("perfiles").select("nombre, apellido, celular, correo, link_cobro").eq("id", user.id).maybeSingle(),
         supabase.from("clientes").select("id", { count: "exact", head: true }),
-        supabase.from("citas").select("id, cliente_id, fecha_hora, estado, monto, pago_estado, pago_metodo, clientes(nombre, apellido)").order("fecha_hora"),
+        supabase.from("citas").select("id, cliente_id, fecha_hora, estado, monto, pago_estado, pago_metodo, clientes(nombre, apellido, telefono)").order("fecha_hora"),
       ]);
       if (!activo) return;
       if (p.error || c.error || ci.error) setError("No pudimos cargar tus datos. Recarga la página para intentarlo de nuevo.");
@@ -91,7 +93,7 @@ export default function HomeNutri() {
         ((ci.data ?? []) as unknown as FilaCita[]).map((x) => {
           const f = new Date(x.fecha_hora);
           const cl = Array.isArray(x.clientes) ? x.clientes[0] : x.clientes;
-          return { id: x.id, pacienteId: x.cliente_id, fecha: claveDia(f), hora: hora(f), cliente: cl ? nombreCompleto(cl) : "Paciente", estado: x.estado, monto: x.monto == null ? null : Number(x.monto), pagado: x.pago_estado === "pagado", metodo: x.pago_metodo };
+          return { id: x.id, pacienteId: x.cliente_id, telefono: cl?.telefono ?? "", fechaHora: x.fecha_hora, fecha: claveDia(f), hora: hora(f), cliente: cl ? nombreCompleto(cl) : "Paciente", estado: x.estado, monto: x.monto == null ? null : Number(x.monto), pagado: x.pago_estado === "pagado", metodo: x.pago_metodo };
         })
       );
       setCargando(false);
@@ -115,6 +117,7 @@ export default function HomeNutri() {
   const hoyClave = hoy ? claveDia(hoy) : "";
   const citasHoy = citas.filter((c) => c.fecha === hoyClave);
   const horaActual = ahora ? hora(ahora) : "";
+  const nombreNutri = nombreCompleto({ nombre: perfil?.nombre ?? "", apellido: perfil?.apellido }) || null;
   const citaEnProceso = citas.find((c) => c.estado === "en_proceso");
   const siguienteId = citasHoy.find((c) => c.estado === "programada" && c.hora >= horaActual)?.id;
   const citasActivasHoy = citasHoy.filter((c) => c.estado !== "cancelada").length;
@@ -308,6 +311,17 @@ export default function HomeNutri() {
                         {c.estado === "en_proceso" && <span className="rounded-full bg-orange-500/15 px-3 py-1 text-xs font-semibold text-stone-900">En proceso</span>}
                         {c.estado === "concluida" && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"><Palomita />Concluida</span>}
                         {c.estado === "cancelada" && <span className="rounded-full bg-stone-200 px-3 py-1 text-xs font-semibold text-stone-900">Cancelada</span>}
+                        {c.estado === "programada" && enlaceRecordatorio(c.telefono, c.cliente, c.fechaHora, nombreNutri) && (
+                          <a
+                            href={enlaceRecordatorio(c.telefono, c.cliente, c.fechaHora, nombreNutri)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-700/30 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+                          >
+                            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 12 0 12 12 0 0 0 1.7 17.9L0 24l6.3-1.6A12 12 0 0 0 12 24a12 12 0 0 0 8.5-20.5zM12 22a10 10 0 0 1-5.1-1.4l-.4-.2-3.7 1 1-3.6-.2-.4A10 10 0 1 1 12 22zm5.5-7.5c-.3-.1-1.8-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.7.1a8.2 8.2 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.1c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7c0 1.6 1.2 3.2 1.3 3.4s2.300 3.500 5.600 4.900c2 .9 2.800.9 3.800.8.600-.1 1.800-.7 2-1.400s.3-1.300.2-1.400-.3-.2-.6-.3z"/></svg>
+                            Recordar por WhatsApp
+                          </a>
+                        )}
                         {c.estado !== "cancelada" && (
                           <button
                             onClick={() => { setErrorPago(""); setLinkCopiado(false); setCitaPago(c); }}
@@ -383,6 +397,17 @@ export default function HomeNutri() {
                         {c.estado === "concluida" && <span className="inline-flex items-center gap-1 align-middle text-emerald-700"> · <Palomita />concluida</span>}{c.estado === "en_proceso" && " · en proceso"}
                         {c.estado === "cancelada" && " · cancelada"}
                       </span>
+                      {c.estado === "programada" && enlaceRecordatorio(c.telefono, c.cliente, c.fechaHora, nombreNutri) && (
+                        <a
+                          href={enlaceRecordatorio(c.telefono, c.cliente, c.fechaHora, nombreNutri)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Recordar cita a ${c.cliente} por WhatsApp`}
+                          className="rounded-full border border-emerald-700/30 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+                        >
+                          WhatsApp
+                        </a>
+                      )}
                       {c.estado !== "cancelada" && (
                         <button
                           onClick={() => { setErrorPago(""); setLinkCopiado(false); setCitaPago(c); }}
@@ -436,6 +461,7 @@ export default function HomeNutri() {
                     <button type="button" onClick={copiarLink} className="mt-3 w-full rounded-xl border border-emerald-700 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
                       {linkCopiado ? "Link copiado" : "Copiar mi link de cobro"}
                     </button>
+                    <div className="mt-3"><QrCobro link={perfil.link_cobro} /></div>
                     <p className="mt-2 text-xs text-stone-500">Los pagos no son reembolsables.</p>
                   </>
                 ) : (

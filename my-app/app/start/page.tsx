@@ -50,6 +50,7 @@ export default function Start() {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [errorCliente, setErrorCliente] = useState("");
   const [errorNutri, setErrorNutri] = useState("");
+  const [exito, setExito] = useState("");
   const [cargando, setCargando] = useState(false);
 
   useEffect(() => {
@@ -60,9 +61,9 @@ export default function Start() {
   }, [modalAbierto]);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("motivo") === "vencida") {
-      setErrorCliente("Tu contraseña temporal venció. Pide una nueva a tu nutriólogo.");
-    }
+    const motivo = new URLSearchParams(window.location.search).get("motivo");
+    if (motivo === "vencida") setErrorCliente("Tu contraseña temporal venció. Pide una nueva a tu nutriólogo.");
+    if (motivo === "restablecida") setExito("Tu contraseña se actualizó. Ya puedes iniciar sesión.");
   }, []);
 
   function abrirModal() {
@@ -132,6 +133,7 @@ export default function Start() {
             <h2 className="text-xl font-semibold">Iniciar sesión</h2>
             <Campo id="cliente-correo" etiqueta="Correo electrónico" type="email" required autoComplete="email" placeholder="tucorreo@ejemplo.com" />
             <Campo id="cliente-contrasena" etiqueta="Contraseña" type="password" required autoComplete="current-password" />
+            {exito && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm">{exito}</p>}
             {errorCliente && (
               <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">
                 {errorCliente}
@@ -143,6 +145,7 @@ export default function Start() {
             <p className="text-sm text-stone-500">
               Tu primera contraseña te la da tu nutriólogo en la consulta.
             </p>
+            <a href="/olvide-contrasena" className="block text-sm font-medium text-emerald-700 hover:underline">¿Olvidaste tu contraseña?</a>
           </form>
         </section>
 
@@ -212,6 +215,7 @@ export default function Start() {
               <button type="submit" disabled={cargando} className={botonPrincipal}>
                 {cargando ? "Entrando..." : "Iniciar sesión"}
               </button>
+              <a href="/olvide-contrasena" className="block text-sm font-medium text-emerald-700 hover:underline">¿Olvidaste tu contraseña?</a>
               <p className="text-sm text-stone-500">Si necesitas una cuenta de nutriólogo, solicítala a la administración.</p>
             </form>
           </div>

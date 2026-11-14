@@ -63,3 +63,13 @@ export function construirMetricas(inicio?: Medidas | null, actual?: Medidas | nu
     return [{ n, u, ini: Number(i), act: Number(a), mejor }];
   });
 }
+
+// Registro de medidas ligado a una cita (para el historial de citas).
+export type MedidasDeCita = { cita_id: string; peso: number | null; imc: number | null; grasa_pct: number | null; sin_cambios: boolean };
+export const COLUMNAS_MEDIDAS_CITA = "cita_id, peso, imc, grasa_pct, sin_cambios";
+
+// Texto corto: "Peso 70 kg · IMC 24.1 · Grasa 25 %". Si hay varios registros de una misma cita, usar el más reciente.
+export function resumenMedidas(m: MedidasDeCita): string {
+  const n = (v: number | null) => (v == null ? null : Number(v).toLocaleString("es-MX", { maximumFractionDigits: 1 }));
+  return [m.peso != null && `Peso ${n(m.peso)} kg`, m.imc != null && `IMC ${n(m.imc)}`, m.grasa_pct != null && `Grasa ${n(m.grasa_pct)} %`].filter(Boolean).join(" · ");
+}

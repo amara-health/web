@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import Ventana from "@/components/Ventana";
 import { CalificarCita, EstrellasLectura } from "@/components/Estrellas";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
-import { COLUMNAS_MEDIDAS, construirMetricas, type Medidas } from "@/lib/medidas";
+import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, type Medidas } from "@/lib/medidas";
 import { lineaItem, type ComidaDieta, type GrupoDieta } from "@/lib/dieta";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
 
@@ -117,6 +117,7 @@ export default function HomeClient() {
   const [nutriologo, setNutriologo] = useState("");
   const [dietas, setDietas] = useState<Dieta[]>([]);
   const [citas, setCitas] = useState<Cita[]>([]);
+  const [medidasCita, setMedidasCita] = useState<Record<string, MedidasDeCita>>({});
   const [motivo, setMotivo] = useState("");
   const [inicio, setInicio] = useState<Medidas | null>(null);
   const [actual, setActual] = useState<Medidas | null>(null);
@@ -157,6 +158,10 @@ export default function HomeClient() {
           dias: x.contenido?.dias ?? {},
         }))
       );
+      const mc = await supabase.from("medidas").select(COLUMNAS_MEDIDAS_CITA).not("cita_id", "is", null).order("created_at", { ascending: true });
+      const porCita: Record<string, MedidasDeCita> = {};
+      for (const x of (mc.data ?? []) as MedidasDeCita[]) porCita[x.cita_id] = x;
+      setMedidasCita(porCita);
       setCitas(((ci.data ?? []) as FilaCita[]).map((x) => ({ id: x.id, cuando: new Date(x.fecha_hora), estado: x.estado, pagado: x.pago_estado === "pagado", monto: x.monto == null ? null : Number(x.monto), metodo: x.pago_metodo, estrellas: x.satisfaccion, comentario: x.satisfaccion_comentario })));
       const filas = (m.data ?? []) as unknown as Medidas[];
       setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
@@ -310,6 +315,12 @@ export default function HomeClient() {
                     {c.estado === "cancelada" && " · cancelada"}
                     {c.estado === "concluida" && " · concluida"}{c.estado === "en_proceso" && " · en proceso"}
                   </p>
+                  {medidasCita[c.id] && resumenMedidas(medidasCita[c.id]) && (
+                    <p className="text-sm text-stone-500">
+                      {resumenMedidas(medidasCita[c.id])}
+                      {medidasCita[c.id].sin_cambios && <span className="ml-2 rounded-full bg-stone-100 px-2 py-0.5 text-xs">sin cambios</span>}
+                    </p>
+                  )}
                   {c.estado === "concluida" && (c.estrellas ? (
                     <div className="mt-1">
                       <EstrellasLectura valor={c.estrellas} />

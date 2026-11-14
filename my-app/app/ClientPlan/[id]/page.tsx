@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Ventana from "@/components/Ventana";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
-import { COLUMNAS_MEDIDAS, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
+import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
 import { CamposMedidas } from "@/components/CamposMedidas";
 import { FrecuenciaLectura } from "@/components/TablaFrecuencia";
 import { GENEROS, ESTADOS_CIVILES } from "@/lib/historia";
@@ -23,6 +23,7 @@ type Cliente = {
   genero: string; estado_civil: string; motivo_consulta: string; estatus: string; edad: number; colonia: string; municipio: string; codigo_postal: string; historia: Record<string, unknown> | null;
 };
 type Dieta = { id: string; nombre: string; estado: string; asignada_en: string; reemplazada_en: string | null; kcal: number | null; objetivo: string | null };
+import { enlaceRecordatorio } from "@/lib/whatsapp";
 type CitaHist = { id: string; fecha_hora: string; estado: string; pago_estado: string; monto: number | null; satisfaccion: number | null; satisfaccion_comentario: string | null };
 
 
@@ -92,6 +93,7 @@ function ClientPlanContenido() {
   const [saludIntol, setSaludIntol] = useState<string[]>([]);
   const [verDatos, setVerDatos] = useState(false);
   const [citasHist, setCitasHist] = useState<CitaHist[]>([]);
+  const [medidasCita, setMedidasCita] = useState<Record<string, MedidasDeCita>>({});
   const [hoy, setHoy] = useState("");
 
   const cargar = useCallback(async () => {
@@ -109,6 +111,10 @@ function ClientPlanContenido() {
     setCliente(c.data as Cliente | null);
     setDietas((d.data ?? []) as Dieta[]);
     setCitasHist((ci.data ?? []) as CitaHist[]);
+    const mc = await supabase.from("medidas").select(COLUMNAS_MEDIDAS_CITA).eq("cliente_id", id).not("cita_id", "is", null).order("created_at", { ascending: true });
+    const porCita: Record<string, MedidasDeCita> = {};
+    for (const x of (mc.data ?? []) as MedidasDeCita[]) porCita[x.cita_id] = x; // el más reciente de cada cita
+    setMedidasCita(porCita);
     const filas = (m.data ?? []) as unknown as Medidas[];
     setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
     setActual(filas.find((x) => x.tipo === "actual") ?? null); // la más reciente (orden descendente)
@@ -375,6 +381,23 @@ function ClientPlanContenido() {
                     {{ programada: "Programada", en_proceso: "En proceso", concluida: "Concluida", cancelada: "Cancelada" }[c.estado] ?? c.estado}
                     {c.estado !== "cancelada" && ` · ${c.pago_estado === "pagado" && c.monto != null ? `Pagada: ${c.monto.toLocaleString("es-MX", { style: "currency", currency: "MXN" })}` : "Pago pendiente"}`}
                   </p>
+                  {medidasCita[c.id] && resumenMedidas(medidasCita[c.id]) && (
+                    <p className="text-sm text-stone-500">
+                      {resumenMedidas(medidasCita[c.id])}
+                      {medidasCita[c.id].sin_cambios && <span className="ml-2 rounded-full bg-stone-100 px-2 py-0.5 text-xs">sin cambios</span>}
+                    </p>
+                  )}
+                  {c.estado === "programada" && new Date(c.fecha_hora) > new Date() && cliente && enlaceRecordatorio(cliente.telefono, cliente.nombre, c.fecha_hora) && (
+                    <a
+                      href={enlaceRecordatorio(cliente.telefono, cliente.nombre, c.fecha_hora)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-700/30 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+                    >
+                      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 12 0 12 12 0 0 0 1.7 17.9L0 24l6.3-1.6A12 12 0 0 0 12 24a12 12 0 0 0 8.5-20.5zM12 22a10 10 0 0 1-5.1-1.4l-.4-.2-3.7 1 1-3.6-.2-.4A10 10 0 1 1 12 22zm5.5-7.5c-.3-.1-1.8-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.7.1a8.2 8.2 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.1c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7c0 1.6 1.2 3.2 1.3 3.4s2.300 3.500 5.600 4.900c2 .9 2.800.9 3.800.8.600-.1 1.800-.7 2-1.400s.3-1.300.2-1.400-.3-.2-.6-.3z"/></svg>
+                      Recordar por WhatsApp
+                    </a>
+                  )}
                   {c.estado === "concluida" && (
                     c.satisfaccion ? (
                       <div className="mt-1">

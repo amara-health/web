@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { generarContrasena, HORAS_DE_VIGENCIA } from "@/lib/contrasena";
 import { cifrar } from "@/lib/cifrado";
 import { randomUUID } from "node:crypto";
+import { enviarCorreoAcceso, origenDe } from "@/lib/correoAcceso";
 import { CONDICIONES, MAX_PDF_BYTES, MAX_PDF_TOTAL, limpiarAnalisis, limpiarFrecuencia, limpiarLista, type Analisis } from "@/lib/historia";
 
 const OBLIGATORIOS = [
@@ -64,7 +65,10 @@ export async function POST(req: Request) {
   }
   if (totalPdf > MAX_PDF_TOTAL) return NextResponse.json({ error: "Los PDF juntos deben pesar máximo 4 MB." }, { status: 400 });
 
-  const contrasena = generarContrasena();
+  // Acceso del paciente: "temporal" (se la da el nutriólogo en la consulta) o "correo" (el paciente crea la suya con un enlace por correo).
+  const porCorreo = datos.acceso === "correo";
+  // Con correo, la cuenta nace con una contraseña aleatoria que nadie conoce; el paciente la reemplaza al abrir su enlace.
+  const contrasena = generarContrasena(porCorreo ? 32 : 12);
   const admin = createAdminClient();
 
   const { data: creado, error: errCuenta } = await admin.auth.admin.createUser({
@@ -82,7 +86,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const vence = new Date(Date.now() + HORAS_DE_VIGENCIA * 3600 * 1000).toISOString();
+  const vence = porCorreo ? null : new Date(Date.now() + HORAS_DE_VIGENCIA * 3600 * 1000).toISOString();
   const { error: errPerfil } = await admin
     .from("perfiles")
     .update({ debe_cambiar_contrasena: true, contrasena_temporal_vence: vence })
@@ -170,6 +174,15 @@ export async function POST(req: Request) {
       await admin.auth.admin.deleteUser(creado.user.id);
       return NextResponse.json({ error: "No se pudo guardar el PDF de un análisis. Inténtalo de nuevo." }, { status: 500 });
     }
+  }
+
+  // Acceso por correo: se manda el enlace para que el paciente cree su contraseña. Si no sale, el paciente queda guardado y se puede reenviar.
+  if (porCorreo) {
+    const envio = await enviarCorreoAcceso(correo, origenDe(req));
+    return NextResponse.json(
+      { id: cliente.id, acceso: "correo", correoEnviado: envio.ok, correo, limite: envio.limite === true },
+      { status: 201, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   // Se guarda cifrada para que el nutriólogo pueda consultarla después. Si falla, igual se entrega ahora.

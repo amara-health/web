@@ -30,6 +30,8 @@ export default function MisPacientes() {
   const [generando, setGenerando] = useState(false);
   const [errorClave, setErrorClave] = useState("");
   const [copiado, setCopiado] = useState(false);
+  const [reenviando, setReenviando] = useState(false);
+  const [avisoCorreo, setAvisoCorreo] = useState("");
 
   const venceTxt = vencimiento || acceso?.vence || "";
 
@@ -65,6 +67,18 @@ export default function MisPacientes() {
       }
     }
     setCargandoAcceso(false);
+  }
+
+  async function reenviar() {
+    if (!nuevoSel) return;
+    setReenviando(true);
+    setAvisoCorreo("");
+    setErrorClave("");
+    const res = await fetch(`/api/clientes/${nuevoSel.id}/reenviar-acceso`, { method: "POST" }).catch(() => null);
+    const json = res ? await res.json().catch(() => ({})) : {};
+    setReenviando(false);
+    if (res?.ok) setAvisoCorreo(`Correo enviado a ${json.correo}.`);
+    else setErrorClave(json.error ?? "No se pudo enviar el correo. Revisa tu conexión.");
   }
 
   function cerrarNuevo() {
@@ -209,6 +223,14 @@ export default function MisPacientes() {
               </div>
             ) : acceso?.debe && !acceso.vigente ? (
               <p className="text-stone-500">La contraseña temporal venció y el paciente ya no puede usarla. Genera una nueva para dársela.</p>
+            ) : acceso?.debe && !acceso.vence ? (
+              <div>
+                <p className="text-stone-500">Este paciente recibió un correo para crear su contraseña y aún no lo ha hecho. Si no le llegó, reenvíalo o genera una contraseña temporal.</p>
+                <button onClick={reenviar} disabled={reenviando} className="mt-4 w-full rounded-xl border border-stone-200 px-4 py-3 text-base font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 disabled:opacity-60">
+                  {reenviando ? "Enviando..." : "Reenviar correo"}
+                </button>
+                {avisoCorreo && <p role="status" className="mt-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm">{avisoCorreo}</p>}
+              </div>
             ) : acceso?.debe ? (
               <p className="text-stone-500">La contraseña temporal sigue vigente, pero no se guardó (se creó antes de activar esta función). Si necesitas dársela al paciente, genera una nueva.</p>
             ) : acceso ? (

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import type { SubgrupoId } from "@/lib/smae";
 import { createClient } from "@/lib/supabase/client";
+import QrCobro from "@/components/QrCobro";
 import { CAMPOS_MEDIDAS, COLUMNAS_MEDIDAS, COLUMNAS_OBLIGATORIAS, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
 import { CamposMedidas } from "@/components/CamposMedidas";
 import Ventana from "@/components/Ventana";
@@ -60,6 +61,7 @@ function CitaContenido() {
   const [paso, setPaso] = useState(0);
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [linkCobro, setLinkCobro] = useState<string | null>(null);
   const [generando, setGenerando] = useState(false);
   const [aviso, setAviso] = useState("");
   const [generandoPdf, setGenerandoPdf] = useState(false);
@@ -69,6 +71,7 @@ function CitaContenido() {
   const [kcalEdit, setKcalEdit] = useState<string | null>(null);
   const [macroEdit, setMacroEdit] = useState<{ p: string; c: string; g: string } | null>(null);
   const [notaDieta, setNotaDieta] = useState("");
+  const [observaciones, setObservaciones] = useState(""); // comentarios para "Generar otra dieta"
   const [tiemposSel, setTiemposSel] = useState<TiempoPrincipal[]>(ALCANCE_COMPLETO.tiempos);
   const [colaciones, setColaciones] = useState(ALCANCE_COMPLETO.colaciones);
   const [dietaGen, setDietaGen] = useState<DietaGen | null>(null);
@@ -96,6 +99,12 @@ function CitaContenido() {
       return setCargando(false);
     }
     const fila = c as CitaFila;
+    // Link de cobro del nutriólogo (para mostrarlo como QR en el paso de pago). Si falla, simplemente no se muestra el QR.
+    void supabase.auth.getUser().then(async ({ data: { user } }) => {
+      if (!user) return;
+      const { data } = await supabase.from("perfiles").select("link_cobro").eq("id", user.id).maybeSingle();
+      setLinkCobro(typeof data?.link_cobro === "string" ? data.link_cobro : null);
+    });
     const [p, m] = await Promise.all([
       supabase.from("clientes_v").select("id, nombre, apellido, genero, edad, motivo_consulta, historia").eq("id", fila.cliente_id).maybeSingle(),
       supabase.from("medidas").select(`tipo, ${COLUMNAS_MEDIDAS}`).eq("cliente_id", fila.cliente_id).order("created_at", { ascending: false }),
@@ -205,7 +214,7 @@ function CitaContenido() {
     if (!fila) return setError(errMed ?? "Revisa los datos capturados.");
     setGuardando(true);
     setError("");
-    const { data, error: err } = await supabase.from("medidas").insert({ cliente_id: paciente.id, tipo: inicio ? "actual" : "inicio", ...fila }).select(`tipo, ${COLUMNAS_MEDIDAS}`).single();
+    const { data, error: err } = await supabase.from("medidas").insert({ cliente_id: paciente.id, tipo: inicio ? "actual" : "inicio", cita_id: id, ...fila }).select(`tipo, ${COLUMNAS_MEDIDAS}`).single();
     setGuardando(false);
     if (err || !data) return setError("No se pudo guardar la información. Inténtalo de nuevo.");
     if (inicio) setActual(data as unknown as Medidas);
@@ -240,12 +249,23 @@ function CitaContenido() {
     : [];
   const clavesAlerta = new Set(alertas.map((a) => `${a.dia}|${a.momento}|${a.alimento}`));
 
-  async function generarDieta() {
+  // Resumen corto de la dieta en pantalla para que la IA sepa qué se quiere cambiar.
+  function resumenDietaActual() {
+    if (!dietaGen) return "";
+    return Object.entries(dietaGen.dias)
+      .map(([dia, cs]) => `${dia}: ` + cs.map((c) => `${c.momento}${c.nombre ? ` (${c.nombre})` : ""} - ${c.grupos.flatMap((g) => g.items.map((x) => x.alimento)).join(", ")}`).join(" | "))
+      .join("\n")
+      .slice(0, 3000);
+  }
+
+  async function generarDieta(conObservaciones = false) {
     if (!paciente) return;
     const kcal = Number(kcalTxt);
     if (!Number.isInteger(kcal) || kcal < KCAL_MIN || kcal > KCAL_MAX) return setError(`Escribe la meta diaria de calorías (entre ${KCAL_MIN} y ${KCAL_MAX}).`);
     if (!macrosValidos(macrosNum)) return setError("El reparto de macronutrientes debe sumar 100 %, con cada uno entre 5 y 70 %.");
     if (!tiemposSel.length) return setError("Elige al menos un tiempo de comida: Desayuno, Comida o Cena.");
+    const obs = conObservaciones ? observaciones.trim() : "";
+    const anterior = obs ? resumenDietaActual() : "";
     setGenerando(true);
     setError("");
     setDietaGen(null);
@@ -255,11 +275,12 @@ function CitaContenido() {
       const res = await fetch("/api/dietas/generar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clienteId: paciente.id, objetivo, actividad, kcal, nota: notaDieta.trim(), macros: macrosNum, alcance: { tiempos: tiemposSel, colaciones } }),
+        body: JSON.stringify({ clienteId: paciente.id, objetivo, actividad, kcal, nota: notaDieta.trim(), macros: macrosNum, alcance: { tiempos: tiemposSel, colaciones }, observaciones: obs, dietaAnterior: anterior }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "No se pudo generar la dieta. Inténtalo de nuevo.");
       setDietaGen(json.dieta as DietaGen);
+      setObservaciones("");
       setAviso(typeof json.aviso === "string" ? json.aviso : "");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo generar la dieta. Inténtalo de nuevo.");
@@ -586,9 +607,14 @@ function CitaContenido() {
                       </details>
                     ))}
                   </div>
-                  <div className="mt-5 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => setDietaGen(null)} className={botonSec}>Cambiar datos</button>
-                    <button type="button" onClick={generarDieta} className={botonSec}>Generar otra dieta</button>
+                  <div className="mt-5">
+                    <label htmlFor="observaciones" className="mb-1 block text-sm font-medium">Observaciones para la nueva dieta (opcional)</label>
+                    <textarea id="observaciones" rows={3} maxLength={500} value={observaciones} onChange={(e) => setObservaciones(e.target.value)} placeholder="Por ejemplo: demasiado pollo, cambia el desayuno del lunes, menos platillos con arroz." className={inputClase} />
+                    <p className="mt-1 text-xs text-stone-500">Solo se usan al pulsar "Generar otra dieta". La IA recibe un resumen de esta dieta para entender qué cambiar.</p>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => { setObservaciones(""); setDietaGen(null); }} className={botonSec}>Cambiar datos</button>
+                    <button type="button" onClick={() => void generarDieta(true)} className={botonSec}>Generar otra dieta</button>
                   </div>
                 </>
               ) : (
@@ -706,6 +732,7 @@ function CitaContenido() {
                           </select>
                         </div>
                         <button type="submit" disabled={guardando} className={`${botonSec} w-full`}>{guardando ? "Guardando..." : "Registrar pago"}</button>
+                        <QrCobro link={linkCobro} />
                       </form>
                     )}
                   </div>
