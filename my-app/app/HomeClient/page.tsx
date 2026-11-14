@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Ventana from "@/components/Ventana";
+import { CalificarCita, EstrellasLectura } from "@/components/Estrellas";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { COLUMNAS_MEDIDAS, construirMetricas, type Medidas } from "@/lib/medidas";
 import { lineaItem, type ComidaDieta, type GrupoDieta } from "@/lib/dieta";
@@ -22,9 +23,9 @@ const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "
 type Comida = { momento: string; detalle: string; nombre?: string | null; grupos?: GrupoDieta[] };
 const capitalizar = (t: string) => (t ? t.charAt(0).toLocaleUpperCase("es-MX") + t.slice(1).toLocaleLowerCase("es-MX") : t);
 type Dieta = { id: string; nombre: string; periodo: string; fecha: string; activa: boolean; dias: Record<string, Comida[]> };
-type FilaDieta = { id: string; nombre: string; estado: string; asignada_en: string; nutriologo_nombre: string; contenido: { dias?: Record<string, Comida[]> } | null };
-type Cita = { id: string; cuando: Date; estado: string; pagado: boolean; monto: number | null; metodo: string | null };
-type FilaCita = { id: string; fecha_hora: string; estado: string; pago_estado: string; monto: number | null; pago_metodo: string | null };
+type FilaDieta = { id: string; nombre: string; estado: string; asignada_en: string; reemplazada_en: string | null; kcal: number | null; nutriologo_nombre: string; contenido: { dias?: Record<string, Comida[]> } | null };
+type Cita = { id: string; cuando: Date; estado: string; pagado: boolean; monto: number | null; metodo: string | null; estrellas: number | null; comentario: string | null };
+type FilaCita = { id: string; fecha_hora: string; estado: string; pago_estado: string; monto: number | null; pago_metodo: string | null; satisfaccion: number | null; satisfaccion_comentario: string | null };
 const dinero = (n: number) => n.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 const METODO_TXT: Record<string, string> = { efectivo: "efectivo", transferencia: "transferencia", tarjeta: "tarjeta" };
 
@@ -135,8 +136,8 @@ export default function HomeClient() {
       // Las políticas de seguridad (RLS) hacen que solo lleguen los datos de este paciente.
       const [c, d, ci, m, n] = await Promise.all([
         supabase.from("clientes_v").select("nombre, apellido, motivo_consulta").maybeSingle(),
-        supabase.from("dietas").select("id, nombre, estado, asignada_en, nutriologo_nombre, contenido").order("asignada_en", { ascending: false }),
-        supabase.from("citas").select("id, fecha_hora, estado, pago_estado, monto, pago_metodo").order("fecha_hora"),
+        supabase.from("dietas").select("id, nombre, estado, asignada_en, reemplazada_en, kcal, nutriologo_nombre, contenido").order("asignada_en", { ascending: false }),
+        supabase.from("citas").select("id, fecha_hora, estado, pago_estado, monto, pago_metodo, satisfaccion, satisfaccion_comentario").order("fecha_hora"),
         supabase.from("medidas").select(`tipo, ${COLUMNAS_MEDIDAS}`).order("created_at", { ascending: false }),
         supabase.rpc("mi_nutriologo"),
       ]);
@@ -150,13 +151,13 @@ export default function HomeClient() {
         ((d.data ?? []) as unknown as FilaDieta[]).map((x) => ({
           id: x.id,
           nombre: x.nombre,
-          periodo: `${new Date(x.asignada_en).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" })} · ${x.nutriologo_nombre}`,
+          periodo: `${new Date(x.asignada_en).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" })}${x.reemplazada_en ? ` al ${new Date(x.reemplazada_en).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" })}` : " · vigente"}${x.kcal ? ` · ${x.kcal.toLocaleString("es-MX")} kcal` : ""} · ${x.nutriologo_nombre}`,
           fecha: new Date(x.asignada_en).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" }),
           activa: x.estado === "actual",
           dias: x.contenido?.dias ?? {},
         }))
       );
-      setCitas(((ci.data ?? []) as FilaCita[]).map((x) => ({ id: x.id, cuando: new Date(x.fecha_hora), estado: x.estado, pagado: x.pago_estado === "pagado", monto: x.monto == null ? null : Number(x.monto), metodo: x.pago_metodo })));
+      setCitas(((ci.data ?? []) as FilaCita[]).map((x) => ({ id: x.id, cuando: new Date(x.fecha_hora), estado: x.estado, pagado: x.pago_estado === "pagado", monto: x.monto == null ? null : Number(x.monto), metodo: x.pago_metodo, estrellas: x.satisfaccion, comentario: x.satisfaccion_comentario })));
       const filas = (m.data ?? []) as unknown as Medidas[];
       setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
       setActual(filas.find((x) => x.tipo === "actual") ?? null);
@@ -185,6 +186,13 @@ export default function HomeClient() {
     setDietaSel(null);
     setDatos(false);
   };
+  // El paciente califica una cita concluida, una sola vez. La función de la base de datos valida que sea suya.
+  async function calificar(citaId: string, estrellas: number, comentario: string): Promise<string | null> {
+    const { error } = await supabase.rpc("calificar_cita", { p_cita_id: citaId, p_estrellas: estrellas, p_comentario: comentario || null });
+    if (error) return /ya fue calificada/i.test(error.message) ? "Esta cita ya fue calificada." : "No pudimos guardar tu calificación. Inténtalo de nuevo.";
+    setCitas((l) => l.map((x) => (x.id === citaId ? { ...x, estrellas, comentario: comentario || null } : x)));
+    return null;
+  }
   const activa = dietas.find((d) => d.activa);
   const proxima = ahora ? citas.find((c) => (c.estado === "programada" || c.estado === "en_proceso") && c.cuando >= ahora) : undefined;
   const anteriores = ahora ? citas.filter((c) => c !== proxima && (c.cuando < ahora || c.estado !== "programada")).reverse() : [];
@@ -272,7 +280,7 @@ export default function HomeClient() {
               <p className="mt-4 rounded-xl bg-emerald-50 p-4 text-stone-500">No tienes una cita programada. Tu nutriólogo la agendará en tu próxima consulta.</p>
             )}
             <button onClick={() => setModal("citas")} className="mt-4 text-sm font-medium text-stone-500 underline-offset-4 hover:text-stone-900 hover:underline">
-              Ver citas anteriores
+              Ver historial de citas
             </button>
           </section>
         </div>
@@ -291,7 +299,7 @@ export default function HomeClient() {
       </main>
 
       {modal === "citas" && (
-        <Ventana titulo="Citas anteriores" onClose={cerrar}>
+        <Ventana titulo="Historial de citas" onClose={cerrar}>
           {anteriores.length ? (
             <ul className="divide-y divide-stone-200">
               {anteriores.map((c) => (
@@ -302,6 +310,14 @@ export default function HomeClient() {
                     {c.estado === "cancelada" && " · cancelada"}
                     {c.estado === "concluida" && " · concluida"}{c.estado === "en_proceso" && " · en proceso"}
                   </p>
+                  {c.estado === "concluida" && (c.estrellas ? (
+                    <div className="mt-1">
+                      <EstrellasLectura valor={c.estrellas} />
+                      {c.comentario && <p className="text-sm text-stone-500">“{c.comentario}”</p>}
+                    </div>
+                  ) : (
+                    <CalificarCita onEnviar={(n, t) => calificar(c.id, n, t)} />
+                  ))}
                   {c.estado !== "cancelada" && (
                     <p className="mt-1 text-sm">
                       {c.pagado && c.monto != null ? (

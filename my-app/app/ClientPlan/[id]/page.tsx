@@ -14,6 +14,7 @@ import { estructuradosDe } from "@/lib/historia";
 import { BloqueSalud } from "@/components/CamposSalud";
 import { seccionesDe, type Ficha } from "@/lib/ficha";
 import { PdfAnalisis } from "@/components/PdfAnalisis";
+import { EstrellasLectura } from "@/components/Estrellas";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
 
 type Modal = null | "info" | "historia" | "cita" | "progreso";
@@ -21,7 +22,8 @@ type Cliente = {
   id: string; nombre: string; apellido: string; correo: string; telefono: string; fecha_nacimiento: string;
   genero: string; estado_civil: string; motivo_consulta: string; estatus: string; edad: number; colonia: string; municipio: string; codigo_postal: string; historia: Record<string, unknown> | null;
 };
-type Dieta = { id: string; nombre: string; estado: string; asignada_en: string };
+type Dieta = { id: string; nombre: string; estado: string; asignada_en: string; reemplazada_en: string | null; kcal: number | null; objetivo: string | null };
+type CitaHist = { id: string; fecha_hora: string; estado: string; pago_estado: string; monto: number | null; satisfaccion: number | null; satisfaccion_comentario: string | null };
 
 
 
@@ -89,21 +91,24 @@ function ClientPlanContenido() {
   const [saludAlerg, setSaludAlerg] = useState<string[]>([]);
   const [saludIntol, setSaludIntol] = useState<string[]>([]);
   const [verDatos, setVerDatos] = useState(false);
+  const [citasHist, setCitasHist] = useState<CitaHist[]>([]);
   const [hoy, setHoy] = useState("");
 
   const cargar = useCallback(async () => {
-    const [c, d, m] = await Promise.all([
+    const [c, d, m, ci] = await Promise.all([
       supabase
         .from("clientes_v")
         .select("id, nombre, apellido, correo, telefono, fecha_nacimiento, genero, estado_civil, motivo_consulta, estatus, edad, colonia, municipio, codigo_postal, historia")
         .eq("id", id)
         .maybeSingle(),
-      supabase.from("dietas").select("id, nombre, estado, asignada_en").eq("cliente_id", id).order("asignada_en", { ascending: false }),
+      supabase.from("dietas").select("id, nombre, estado, asignada_en, reemplazada_en, kcal, objetivo").eq("cliente_id", id).order("asignada_en", { ascending: false }),
       supabase.from("medidas").select(`tipo, ${COLUMNAS_MEDIDAS}`).eq("cliente_id", id).order("created_at", { ascending: false }),
+      supabase.from("citas").select("id, fecha_hora, estado, pago_estado, monto, satisfaccion, satisfaccion_comentario").eq("cliente_id", id).order("fecha_hora", { ascending: false }),
     ]);
-    if (c.error || d.error || m.error) setErrorCarga("No pudimos cargar la información del paciente. Recarga la página.");
+    if (c.error || d.error || m.error || ci.error) setErrorCarga("No pudimos cargar la información del paciente. Recarga la página.");
     setCliente(c.data as Cliente | null);
     setDietas((d.data ?? []) as Dieta[]);
+    setCitasHist((ci.data ?? []) as CitaHist[]);
     const filas = (m.data ?? []) as unknown as Medidas[];
     setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
     setActual(filas.find((x) => x.tipo === "actual") ?? null); // la más reciente (orden descendente)
@@ -336,14 +341,14 @@ function ClientPlanContenido() {
         </section>
 
         <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="text-xl font-semibold">Dietas asignadas</h2>
+          <h2 className="text-xl font-semibold">Historial de dietas</h2>
           {dietas.length ? (
             <ul className="mt-3 divide-y divide-stone-200">
               {dietas.map((d) => (
                 <li key={d.id} className="flex items-center justify-between gap-3 py-3">
                   <span>
                     <span className="block font-semibold">{d.nombre}</span>
-                    <span className="text-sm text-stone-500">{fecha(d.asignada_en)}</span>
+                    <span className="text-sm text-stone-500">{fecha(d.asignada_en)}{d.reemplazada_en ? ` al ${fecha(d.reemplazada_en)}` : " · vigente"}{d.kcal ? ` · ${d.kcal.toLocaleString("es-MX")} kcal` : ""}</span>
                   </span>
                   <span className="flex items-center gap-2">
                     {d.estado === "actual" && <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">Actual</span>}
@@ -354,6 +359,37 @@ function ClientPlanContenido() {
             </ul>
           ) : (
             <p className="mt-3 rounded-xl bg-emerald-50 p-4 text-stone-500">Este paciente aún no tiene dietas asignadas.</p>
+          )}
+        </section>
+
+        <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+          <h2 className="text-xl font-semibold">Historial de citas</h2>
+          {citasHist.length ? (
+            <ul className="mt-3 divide-y divide-stone-200">
+              {citasHist.map((c) => (
+                <li key={c.id} className="py-3">
+                  <p className="font-semibold">
+                    {new Date(c.fecha_hora).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · {new Date(c.fecha_hora).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false })}
+                  </p>
+                  <p className="text-sm text-stone-500">
+                    {{ programada: "Programada", en_proceso: "En proceso", concluida: "Concluida", cancelada: "Cancelada" }[c.estado] ?? c.estado}
+                    {c.estado !== "cancelada" && ` · ${c.pago_estado === "pagado" && c.monto != null ? `Pagada: ${c.monto.toLocaleString("es-MX", { style: "currency", currency: "MXN" })}` : "Pago pendiente"}`}
+                  </p>
+                  {c.estado === "concluida" && (
+                    c.satisfaccion ? (
+                      <div className="mt-1">
+                        <EstrellasLectura valor={c.satisfaccion} />
+                        {c.satisfaccion_comentario && <p className="text-sm text-stone-500">“{c.satisfaccion_comentario}”</p>}
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-sm text-stone-500">Sin calificar por el paciente</p>
+                    )
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 rounded-xl bg-emerald-50 p-4 text-stone-500">Este paciente aún no tiene citas.</p>
           )}
         </section>
       </main>

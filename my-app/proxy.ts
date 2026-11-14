@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const RUTAS_NUTRIOLOGO = ["/HomeNutri", "/MisPacientes", "/AddClient", "/ClientPlan", "/Cita"];
 const RUTAS_CLIENTE = ["/HomeClient", "/ProfileClient"];
+const RUTAS_SUPER = ["/HomeSuper"];
 const esRuta = (ruta: string, base: string) => ruta === base || ruta.startsWith(base + "/");
 
 export async function proxy(request: NextRequest) {
@@ -44,6 +45,11 @@ export async function proxy(request: NextRequest) {
   if (!perfil) {
     await supabase.auth.signOut();
     return redirigir("/start");
+  }
+
+  // Supernutriólogo: solo su panel de gestión de nutriólogos.
+  if (perfil.rol === "supernutriologo") {
+    return RUTAS_SUPER.some((b) => esRuta(pathname, b)) ? respuesta : redirigir("/HomeSuper");
   }
 
   if (perfil.rol === "nutriologo") {

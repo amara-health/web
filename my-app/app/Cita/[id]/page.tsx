@@ -278,7 +278,8 @@ function CitaContenido() {
     const { error: err } = await supabase.rpc("asignar_dieta", {
       p_cliente_id: paciente.id,
       p_nombre: `Dieta semanal · ${new Date().toLocaleDateString("es-MX")}`,
-      p_contenido: { resumen: dietaGen.resumen, dias: dietaGen.dias, totales: dietaGen.totales, meta: dietaGen.meta },
+      p_contenido: { resumen: dietaGen.resumen, dias: dietaGen.dias, totales: dietaGen.totales, meta: dietaGen.meta, alcance: dietaGen.alcance, objetivo, actividad },
+      p_cita_id: id, // la cita en la que se asignó; queda en el historial de la dieta
     });
     setGuardando(false);
     if (err) return setError("No se pudo guardar la dieta. Inténtalo de nuevo.");

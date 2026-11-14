@@ -1,0 +1,254 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import Ventana from "@/components/Ventana";
+import PanelEstadisticas from "@/components/PanelEstadisticas";
+
+type Nutriologo = { id: string; nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; pacientes: number };
+
+const inputClase =
+  "w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base text-stone-900 placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20";
+const botonPrincipal =
+  "rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 disabled:opacity-60";
+const botonSecundario =
+  "rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-stone-900 transition hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700";
+
+async function llamar(url: string, metodo: string, cuerpo?: unknown): Promise<{ ok: boolean; datos: Record<string, unknown> }> {
+  try {
+    const res = await fetch(url, { method: metodo, headers: cuerpo ? { "Content-Type": "application/json" } : undefined, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+    const datos = await res.json().catch(() => ({}));
+    return { ok: res.ok, datos };
+  } catch {
+    return { ok: false, datos: { error: "No hay conexión. Inténtalo de nuevo." } };
+  }
+}
+
+function Campo({ id, etiqueta, ...props }: { id: string; etiqueta: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-sm font-medium">{etiqueta}</label>
+      <input id={id} name={id} className={inputClase} {...props} />
+    </div>
+  );
+}
+
+export default function HomeSuper() {
+  const [supabase] = useState(() => createClient());
+  const [lista, setLista] = useState<Nutriologo[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+  const [formulario, setFormulario] = useState<"nuevo" | Nutriologo | null>(null);
+  const [eliminar, setEliminar] = useState<Nutriologo | null>(null);
+  const [errorVentana, setErrorVentana] = useState("");
+  const [trabajando, setTrabajando] = useState(false);
+  const [credencial, setCredencial] = useState<{ correo: string; contrasena: string } | null>(null);
+  const [miClave, setMiClave] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const [vista, setVista] = useState<"nutriologos" | "estadisticas">("nutriologos");
+
+  const cargar = useCallback(async () => {
+    const r = await llamar("/api/nutriologos", "GET");
+    if (r.ok) { setLista(r.datos.nutriologos as Nutriologo[]); setError(""); }
+    else setError(String(r.datos.error ?? "No se pudo cargar la lista."));
+    setCargando(false);
+  }, []);
+  useEffect(() => { void cargar(); }, [cargar]);
+  useEffect(() => {
+    if (!aviso) return;
+    const t = setTimeout(() => setAviso(""), 3500);
+    return () => clearTimeout(t);
+  }, [aviso]);
+
+  async function salir() {
+    await supabase.auth.signOut();
+    window.location.assign("/start");
+  }
+
+  async function guardar(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const datos = Object.fromEntries(f.entries()) as Record<string, string>;
+    const editando = formulario !== "nuevo" && formulario !== null ? formulario : null;
+    setTrabajando(true);
+    setErrorVentana("");
+    const r = editando ? await llamar(`/api/nutriologos/${editando.id}`, "PATCH", datos) : await llamar("/api/nutriologos", "POST", datos);
+    setTrabajando(false);
+    if (!r.ok) return setErrorVentana(String(r.datos.error ?? "No se pudo guardar."));
+    setFormulario(null);
+    if (!editando && r.datos.contrasena) setCredencial({ correo: datos.correo.trim().toLowerCase(), contrasena: String(r.datos.contrasena) });
+    else setAviso(editando ? "Cambios guardados." : "Nutriólogo creado.");
+    void cargar();
+  }
+
+  async function restablecer(n: Nutriologo) {
+    setTrabajando(true);
+    const r = await llamar(`/api/nutriologos/${n.id}`, "PATCH", { restablecer: true });
+    setTrabajando(false);
+    if (!r.ok) return setErrorVentana(String(r.datos.error ?? "No se pudo restablecer."));
+    setFormulario(null);
+    setCredencial({ correo: n.correo ?? "", contrasena: String(r.datos.contrasena) });
+  }
+
+  async function confirmarEliminar() {
+    if (!eliminar) return;
+    setTrabajando(true);
+    setErrorVentana("");
+    const r = await llamar(`/api/nutriologos/${eliminar.id}`, "DELETE");
+    setTrabajando(false);
+    if (!r.ok) return setErrorVentana(String(r.datos.error ?? "No se pudo eliminar."));
+    setEliminar(null);
+    setAviso("Nutriólogo eliminado.");
+    void cargar();
+  }
+
+  const nombre = (n: Nutriologo) => `${n.nombre ?? ""} ${n.apellido ?? ""}`.trim() || "Sin nombre";
+  const editando = formulario && formulario !== "nuevo" ? formulario : null;
+
+  return (
+    <div className="min-h-screen bg-stone-50 font-sans text-base text-stone-900">
+      <header className="mx-auto flex max-w-4xl items-center justify-between px-5 py-5">
+        <div>
+          <span className="text-xl font-semibold text-emerald-700">Amara</span>
+          <span className="ml-2 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">Supernutriólogo</span>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={() => setMiClave(true)} className={botonSecundario}>Mi contraseña</button>
+          <button onClick={salir} className={botonSecundario}>Cerrar sesión</button>
+        </div>
+      </header>
+
+      <nav aria-label="Secciones" className="mx-auto flex max-w-4xl gap-2 px-5 pb-4">
+        {([["nutriologos", "Nutriólogos"], ["estadisticas", "Estadísticas"]] as const).map(([k, t]) => (
+          <button key={k} onClick={() => setVista(k)} aria-current={vista === k ? "page" : undefined} className={`rounded-xl px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${vista === k ? "bg-emerald-700 text-white" : "border border-stone-200 bg-white hover:border-emerald-700 hover:text-emerald-700"}`}>{t}</button>
+        ))}
+      </nav>
+
+      {vista === "estadisticas" && (
+        <main className="mx-auto max-w-4xl px-5 pb-16">
+          <h1 className="mb-4 text-2xl font-semibold">Estadísticas generales</h1>
+          <PanelEstadisticas />
+        </main>
+      )}
+
+      {vista === "nutriologos" && (
+      <main className="mx-auto max-w-4xl px-5 pb-16">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold">Nutriólogos</h1>
+            <p className="text-sm text-stone-500">Crea, edita y elimina las cuentas de los nutriólogos.</p>
+          </div>
+          <button onClick={() => { setErrorVentana(""); setFormulario("nuevo"); }} className={botonPrincipal}>+ Nuevo nutriólogo</button>
+        </div>
+
+        {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{error}</p>}
+        {cargando ? (
+          <p className="text-stone-500">Cargando...</p>
+        ) : lista.length === 0 && !error ? (
+          <p className="rounded-2xl border border-stone-200 bg-white p-6 text-stone-500">Aún no hay nutriólogos. Crea el primero con “Nuevo nutriólogo”.</p>
+        ) : (
+          <ul className="space-y-3">
+            {lista.map((n) => (
+              <li key={n.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                <div className="min-w-0">
+                  <p className="font-semibold">{nombre(n)}</p>
+                  <p className="truncate text-sm text-stone-500">{n.correo} · {n.celular}</p>
+                  <p className="text-sm text-stone-500">{n.pacientes} {n.pacientes === 1 ? "paciente" : "pacientes"}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => { setErrorVentana(""); setFormulario(n); }} className={botonSecundario}>Editar</button>
+                  <button onClick={() => { setErrorVentana(""); setEliminar(n); }} className="rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-500 transition hover:border-red-500 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500">Eliminar</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </main>
+      )}
+
+      {formulario && (
+        <Ventana titulo={editando ? "Editar nutriólogo" : "Nuevo nutriólogo"} onClose={() => setFormulario(null)}>
+          <form key={editando?.id ?? "nuevo"} onSubmit={guardar} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Campo id="nombre" etiqueta="Nombre" required defaultValue={editando?.nombre ?? ""} autoComplete="off" />
+              <Campo id="apellido" etiqueta="Apellido" required defaultValue={editando?.apellido ?? ""} autoComplete="off" />
+            </div>
+            <Campo id="celular" etiqueta="Celular" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} title="10 dígitos, solo números" required defaultValue={editando?.celular ?? ""} onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, ""); }} />
+            <Campo id="correo" etiqueta="Correo electrónico" type="email" required defaultValue={editando?.correo ?? ""} autoComplete="off" />
+            {!editando && (
+              <div>
+                <Campo id="contrasena" etiqueta="Contraseña (opcional)" type="text" minLength={10} autoComplete="off" />
+                <p className="mt-1 text-xs text-stone-500">Si la dejas vacía, el sistema genera una y te la muestra una sola vez.</p>
+              </div>
+            )}
+            {errorVentana && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{errorVentana}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" disabled={trabajando} className={botonPrincipal}>{trabajando ? "Guardando..." : "Guardar"}</button>
+              {editando && <button type="button" disabled={trabajando} onClick={() => restablecer(editando)} className={botonSecundario}>Restablecer contraseña</button>}
+            </div>
+          </form>
+        </Ventana>
+      )}
+
+      {eliminar && (
+        <Ventana titulo="Eliminar nutriólogo" onClose={() => setEliminar(null)}>
+          <p className="text-sm">¿Eliminar la cuenta de <strong>{nombre(eliminar)}</strong> ({eliminar.correo})? Esta acción no se puede deshacer.</p>
+          {errorVentana && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{errorVentana}</p>}
+          <div className="mt-4 flex gap-2">
+            <button onClick={confirmarEliminar} disabled={trabajando} className="rounded-xl bg-red-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-60">{trabajando ? "Eliminando..." : "Sí, eliminar"}</button>
+            <button onClick={() => setEliminar(null)} className={botonSecundario}>Cancelar</button>
+          </div>
+        </Ventana>
+      )}
+
+      {credencial && (
+        <Ventana titulo="Contraseña generada" onClose={() => setCredencial(null)}>
+          <p className="text-sm">Entrégala al nutriólogo por un medio seguro. <strong>No se volverá a mostrar.</strong></p>
+          <dl className="mt-3 space-y-2 rounded-xl bg-stone-50 p-4 text-sm">
+            <div><dt className="text-stone-500">Correo</dt><dd className="font-semibold">{credencial.correo}</dd></div>
+            <div><dt className="text-stone-500">Contraseña</dt><dd className="select-all break-all font-mono text-base font-semibold">{credencial.contrasena}</dd></div>
+          </dl>
+          <div className="mt-4 flex gap-2">
+            <button onClick={() => { void navigator.clipboard?.writeText(credencial.contrasena).then(() => setAviso("Contraseña copiada.")).catch(() => {}); }} className={botonPrincipal}>Copiar contraseña</button>
+            <button onClick={() => setCredencial(null)} className={botonSecundario}>Listo</button>
+          </div>
+        </Ventana>
+      )}
+
+      {miClave && <CambiarMiClave onClose={() => setMiClave(false)} onListo={() => { setMiClave(false); setAviso("Contraseña actualizada."); }} />}
+
+      {aviso && <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 rounded-xl bg-stone-900 px-5 py-3 text-sm font-medium text-white shadow-lg">{aviso}</div>}
+    </div>
+  );
+}
+
+function CambiarMiClave({ onClose, onListo }: { onClose: () => void; onListo: () => void }) {
+  const [supabase] = useState(() => createClient());
+  const [error, setError] = useState("");
+  const [guardando, setGuardando] = useState(false);
+
+  async function enviar(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const nueva = String(f.get("nueva"));
+    if (nueva.length < 10) return setError("La contraseña debe tener al menos 10 caracteres.");
+    if (nueva !== f.get("confirmar")) return setError("Las contraseñas no coinciden.");
+    setGuardando(true);
+    setError("");
+    const { error: err } = await supabase.auth.updateUser({ password: nueva });
+    setGuardando(false);
+    if (err) setError("No se pudo cambiar la contraseña. Inténtalo de nuevo.");
+    else onListo();
+  }
+
+  return (
+    <Ventana titulo="Cambiar mi contraseña" onClose={onClose}>
+      <form onSubmit={enviar} className="space-y-4">
+        <Campo id="nueva" etiqueta="Contraseña nueva" type="password" required minLength={10} autoComplete="new-password" />
+        <Campo id="confirmar" etiqueta="Confirmar contraseña" type="password" required minLength={10} autoComplete="new-password" />
+        {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{error}</p>}
+        <button type="submit" disabled={guardando} className={botonPrincipal}>{guardando ? "Guardando..." : "Guardar"}</button>
+      </form>
+    </Ventana>
+  );
+}
