@@ -20,7 +20,7 @@ import { enlaceRecordatorio } from "@/lib/whatsapp";
 import QrCobro from "@/components/QrCobro";
 const capitalizar = (t: string) => (t ? t.charAt(0).toLocaleUpperCase("es-MX") + t.slice(1).toLocaleLowerCase("es-MX") : t);
 const nombreCompleto = (c: { nombre: string; apellido?: string | null }) => `${c.nombre} ${c.apellido ?? ""}`.trim();
-type Cita = { id: string; pacienteId: string; telefono: string; fechaHora: string; fecha: string; hora: string; cliente: string; estado: string; monto: number | null; pagado: boolean; metodo: string | null };
+type Cita = { id: string; pacienteId: string; telefono: string; fechaHora: string; fecha: string; hora: string; cliente: string; estado: string; monto: number | null; pagado: boolean; metodo: string | null; motivoCancelacion: string | null };
 const METODOS = [["efectivo", "Efectivo"], ["transferencia", "Transferencia"], ["tarjeta", "Tarjeta"]] as const;
 const Palomita = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Cita concluida">
@@ -29,7 +29,7 @@ const Palomita = () => (
 );
 const dinero = (n: number) => n.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 type Perfil = { nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; link_cobro: string | null };
-type FilaCita = { id: string; cliente_id: string; fecha_hora: string; estado: string; monto: number | null; pago_estado: string; pago_metodo: string | null; clientes: { nombre: string; apellido: string; telefono: string | null } | { nombre: string; apellido: string; telefono: string | null }[] | null };
+type FilaCita = { id: string; cliente_id: string; fecha_hora: string; estado: string; monto: number | null; pago_estado: string; pago_metodo: string | null; motivo_cancelacion: string | null; clientes: { nombre: string; apellido: string; telefono: string | null } | { nombre: string; apellido: string; telefono: string | null }[] | null };
 
 const claveDia = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const hora = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -52,6 +52,10 @@ export default function HomeNutri() {
 
   // Pago de una cita: el nutriólogo captura el monto y el método cada vez.
   const [citaPago, setCitaPago] = useState<Cita | null>(null);
+  const [citaCancelar, setCitaCancelar] = useState<Cita | null>(null);
+  const [motivoCancel, setMotivoCancel] = useState("");
+  const [errorCancel, setErrorCancel] = useState("");
+  const [cancelando, setCancelando] = useState(false);
   const [guardandoPago, setGuardandoPago] = useState(false);
   const [errorPago, setErrorPago] = useState("");
   const [linkCopiado, setLinkCopiado] = useState(false);
@@ -83,7 +87,7 @@ export default function HomeNutri() {
       const [p, c, ci] = await Promise.all([
         supabase.from("perfiles").select("nombre, apellido, celular, correo, link_cobro").eq("id", user.id).maybeSingle(),
         supabase.from("clientes").select("id", { count: "exact", head: true }),
-        supabase.from("citas").select("id, cliente_id, fecha_hora, estado, monto, pago_estado, pago_metodo, clientes(nombre, apellido, telefono)").order("fecha_hora"),
+        supabase.from("citas").select("id, cliente_id, fecha_hora, estado, monto, pago_estado, pago_metodo, motivo_cancelacion, clientes(nombre, apellido, telefono)").order("fecha_hora"),
       ]);
       if (!activo) return;
       if (p.error || c.error || ci.error) setError("No pudimos cargar tus datos. Recarga la página para intentarlo de nuevo.");
@@ -93,7 +97,7 @@ export default function HomeNutri() {
         ((ci.data ?? []) as unknown as FilaCita[]).map((x) => {
           const f = new Date(x.fecha_hora);
           const cl = Array.isArray(x.clientes) ? x.clientes[0] : x.clientes;
-          return { id: x.id, pacienteId: x.cliente_id, telefono: cl?.telefono ?? "", fechaHora: x.fecha_hora, fecha: claveDia(f), hora: hora(f), cliente: cl ? nombreCompleto(cl) : "Paciente", estado: x.estado, monto: x.monto == null ? null : Number(x.monto), pagado: x.pago_estado === "pagado", metodo: x.pago_metodo };
+          return { id: x.id, pacienteId: x.cliente_id, telefono: cl?.telefono ?? "", fechaHora: x.fecha_hora, fecha: claveDia(f), hora: hora(f), cliente: cl ? nombreCompleto(cl) : "Paciente", estado: x.estado, monto: x.monto == null ? null : Number(x.monto), pagado: x.pago_estado === "pagado", metodo: x.pago_metodo, motivoCancelacion: x.motivo_cancelacion };
         })
       );
       setCargando(false);
@@ -127,6 +131,25 @@ export default function HomeNutri() {
   const cobradoDelMes = citas.reduce((t, c) => t + (c.pagado && c.fecha.startsWith(prefijoMes) ? c.monto ?? 0 : 0), 0);
 
   const [iniciando, setIniciando] = useState("");
+  async function confirmarCancelacion(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!citaCancelar) return;
+    const motivo = motivoCancel.trim().replace(/\s+/g, " ");
+    if (motivo.length < 3) return setErrorCancel("Escribe el motivo de la cancelación.");
+    setCancelando(true);
+    setErrorCancel("");
+    const { data, error: err } = await supabase
+      .from("citas")
+      .update({ estado: "cancelada", motivo_cancelacion: motivo.slice(0, 300), cancelada_en: new Date().toISOString() })
+      .eq("id", citaCancelar.id)
+      .eq("estado", "programada")
+      .select("id");
+    setCancelando(false);
+    if (err || !data?.length) return setErrorCancel("No se pudo cancelar la cita. Solo se cancelan las programadas y sin pago registrado.");
+    setCitas((cs) => cs.map((x) => (x.id === citaCancelar.id ? { ...x, estado: "cancelada", motivoCancelacion: motivo.slice(0, 300) } : x)));
+    setCitaCancelar(null);
+  }
+
   async function iniciarCita(c: Cita) {
     setError("");
     if (c.estado === "programada") {
@@ -314,6 +337,7 @@ export default function HomeNutri() {
                         {c.estado === "en_proceso" && <span className="rounded-full bg-orange-500/15 px-3 py-1 text-xs font-semibold text-stone-900">En proceso</span>}
                         {c.estado === "concluida" && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"><Palomita />Concluida</span>}
                         {c.estado === "cancelada" && <span className="rounded-full bg-stone-200 px-3 py-1 text-xs font-semibold text-stone-900">Cancelada</span>}
+                        {c.estado === "cancelada" && c.motivoCancelacion && <span className="text-xs text-stone-500">Motivo: {c.motivoCancelacion}</span>}
                         {c.estado === "programada" && enlaceRecordatorio(c.telefono, c.cliente, c.fechaHora, nombreNutri) && (
                           <a
                             href={enlaceRecordatorio(c.telefono, c.cliente, c.fechaHora, nombreNutri)!}
@@ -331,6 +355,14 @@ export default function HomeNutri() {
                             className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${c.pagado ? "border-emerald-700/30 bg-emerald-50 text-emerald-700" : "border-transparent bg-orange-500/15 text-stone-900 hover:bg-orange-500/25"}`}
                           >
                             {c.pagado && c.monto != null ? `Pagado · ${dinero(c.monto)}` : "Registrar pago"}
+                          </button>
+                        )}
+                        {c.estado === "programada" && !c.pagado && (
+                          <button
+                            onClick={() => { setErrorCancel(""); setMotivoCancel(""); setCitaCancelar(c); }}
+                            className="cursor-pointer rounded-full border border-red-500/40 px-3 py-1 text-xs font-semibold text-red-500 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                          >
+                            Cancelar cita
                           </button>
                         )}
                       </div>
@@ -398,7 +430,7 @@ export default function HomeNutri() {
                       <span className={`flex-1 text-stone-500 ${c.estado === "cancelada" ? "line-through" : ""}`}>
                         {c.cliente}
                         {c.estado === "concluida" && <span className="inline-flex items-center gap-1 align-middle text-emerald-700"> · <Palomita />concluida</span>}{c.estado === "en_proceso" && " · en proceso"}
-                        {c.estado === "cancelada" && " · cancelada"}
+                        {c.estado === "cancelada" && ` · cancelada${c.motivoCancelacion ? `: ${c.motivoCancelacion}` : ""}`}
                       </span>
                       {c.estado === "programada" && enlaceRecordatorio(c.telefono, c.cliente, c.fechaHora, nombreNutri) && (
                         <a
@@ -419,6 +451,14 @@ export default function HomeNutri() {
                           {c.pagado && c.monto != null ? `Pagado · ${dinero(c.monto)}` : "Registrar pago"}
                         </button>
                       )}
+                      {c.estado === "programada" && !c.pagado && (
+                        <button
+                          onClick={() => { setErrorCancel(""); setMotivoCancel(""); setCitaCancelar(c); }}
+                          className="rounded-full border border-red-500/40 px-3 py-1 text-xs font-semibold text-red-500 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                        >
+                          Cancelar cita
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -432,6 +472,33 @@ export default function HomeNutri() {
           </section>
         </div>
       </main>
+
+      {citaCancelar && (
+        <Ventana titulo="Cancelar cita" onClose={() => setCitaCancelar(null)} ancho="max-w-md">
+          <form onSubmit={confirmarCancelacion} className="space-y-4">
+            <p className="text-stone-500">{citaCancelar.cliente} · {citaCancelar.hora}</p>
+            <div>
+              <label htmlFor="motivo-cancelacion" className="mb-1 block text-sm font-medium">Motivo de la cancelación</label>
+              <textarea
+                id="motivo-cancelacion"
+                required
+                rows={3}
+                maxLength={300}
+                value={motivoCancel}
+                onChange={(e) => setMotivoCancel(e.target.value)}
+                placeholder="Por ejemplo: el paciente avisó que no puede asistir"
+                className="w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
+              />
+              <p className="mt-1 text-xs text-stone-500">Queda guardado en el historial de citas del paciente. El horario se libera para otra cita.</p>
+            </div>
+            {errorCancel && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{errorCancel}</p>}
+            <div className="flex gap-2">
+              <button type="submit" disabled={cancelando} className="rounded-xl bg-red-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-60">{cancelando ? "Cancelando..." : "Cancelar la cita"}</button>
+              <button type="button" onClick={() => setCitaCancelar(null)} className="rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold hover:border-emerald-700 hover:text-emerald-700">Volver</button>
+            </div>
+          </form>
+        </Ventana>
+      )}
 
       {citaPago && (
         <Ventana titulo="Pago de la cita" onClose={() => setCitaPago(null)} ancho="max-w-md">

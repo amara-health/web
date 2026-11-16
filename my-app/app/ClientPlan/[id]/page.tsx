@@ -24,7 +24,7 @@ type Cliente = {
 };
 type Dieta = { id: string; nombre: string; estado: string; asignada_en: string; reemplazada_en: string | null; kcal: number | null; objetivo: string | null };
 import { enlaceRecordatorio } from "@/lib/whatsapp";
-type CitaHist = { id: string; fecha_hora: string; estado: string; pago_estado: string; monto: number | null; satisfaccion: number | null; satisfaccion_comentario: string | null };
+type CitaHist = { id: string; fecha_hora: string; estado: string; pago_estado: string; monto: number | null; satisfaccion: number | null; satisfaccion_comentario: string | null; motivo_cancelacion?: string | null };
 
 
 
@@ -105,7 +105,7 @@ function ClientPlanContenido() {
         .maybeSingle(),
       supabase.from("dietas").select("id, nombre, estado, asignada_en, reemplazada_en, kcal, objetivo").eq("cliente_id", id).order("asignada_en", { ascending: false }),
       supabase.from("medidas").select(`tipo, ${COLUMNAS_MEDIDAS}`).eq("cliente_id", id).order("created_at", { ascending: false }),
-      supabase.from("citas").select("id, fecha_hora, estado, pago_estado, monto, satisfaccion, satisfaccion_comentario").eq("cliente_id", id).order("fecha_hora", { ascending: false }),
+      supabase.from("citas").select("id, fecha_hora, estado, pago_estado, monto, satisfaccion, satisfaccion_comentario, motivo_cancelacion").eq("cliente_id", id).order("fecha_hora", { ascending: false }),
     ]);
     if (c.error || d.error || m.error || ci.error) setErrorCarga("No pudimos cargar la información del paciente. Recarga la página.");
     setCliente(c.data as Cliente | null);
@@ -380,6 +380,7 @@ function ClientPlanContenido() {
                   </p>
                   <p className="text-sm text-stone-500">
                     {{ programada: "Programada", en_proceso: "En proceso", concluida: "Concluida", cancelada: "Cancelada" }[c.estado] ?? c.estado}
+                    {c.estado === "cancelada" && c.motivo_cancelacion && ` · Motivo: ${c.motivo_cancelacion}`}
                     {c.estado !== "cancelada" && ` · ${c.pago_estado === "pagado" && c.monto != null ? `Pagada: ${c.monto.toLocaleString("es-MX", { style: "currency", currency: "MXN" })}` : "Pago pendiente"}`}
                   </p>
                   {medidasCita[c.id] && resumenMedidas(medidasCita[c.id]) && (
