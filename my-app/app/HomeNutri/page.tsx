@@ -232,6 +232,9 @@ export default function HomeNutri() {
                 <button role="menuitem" onClick={() => { setMenu(false); setLinkInput(perfil?.link_cobro ?? ""); setMsgLink(""); setErrorLink(""); setPerfilAbierto(true); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-emerald-50">
                   Perfil
                 </button>
+                <Link role="menuitem" href="/PerfilProfesional" onClick={() => setMenu(false)} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
+                  Perfil profesional
+                </Link>
                 <Link role="menuitem" href="/MisPacientes" onClick={() => setMenu(false)} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
                   Mis pacientes
                 </Link>

@@ -35,8 +35,9 @@ function barras(valores: (string | null | undefined)[], orden?: string[]): Barra
 
 const rangoEdad = (e: number) => (e < 18 ? "Menos de 18" : e < 30 ? "18 a 29" : e < 40 ? "30 a 39" : e < 50 ? "40 a 49" : e < 60 ? "50 a 59" : "60 o más");
 const ORDEN_EDAD = ["Menos de 18", "18 a 29", "30 a 39", "40 a 49", "50 a 59", "60 o más"];
-const categoriaImc = (i: number) => (i < 18.5 ? "Bajo peso" : i < 25 ? "Normal" : i < 30 ? "Sobrepeso" : "Obesidad");
-const ORDEN_IMC = ["Bajo peso", "Normal", "Sobrepeso", "Obesidad"];
+// Categorías de la OMS, con su rango de IMC en la etiqueta.
+const ORDEN_IMC = ["Bajo peso (menos de 18.5)", "Normal (18.5 a 24.9)", "Sobrepeso (25 a 29.9)", "Obesidad (30 o más)"];
+const categoriaImc = (i: number) => ORDEN_IMC[i < 18.5 ? 0 : i < 25 ? 1 : i < 30 ? 2 : 3];
 const OBJETIVO_TXT: Record<string, string> = { bajar: "Bajar de peso", mantener: "Mantener", subir: "Subir de peso", otro: "Otro" };
 
 export function calcularEstadisticas(d: { nutriologos: FilaNutriologo[]; clientes: FilaCliente[]; medidas: FilaMedida[]; citas: FilaCita[]; dietas: FilaDieta[] }): Estadisticas {

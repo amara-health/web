@@ -10,7 +10,7 @@ export async function exigirSuper(): Promise<string | null> {
   return perfil?.rol === "supernutriologo" ? user.id : null;
 }
 
-export type DatosNutriologo = { nombre: string; apellido: string; celular: string; correo: string };
+export type DatosNutriologo = { nombre: string; apellido: string; celular: string; correo: string; escuela: string };
 
 // Valida y limpia los datos de un nutriólogo; devuelve el mensaje de error o los datos limpios.
 export function leerNutriologo(d: Record<string, unknown>): { error: string } | { datos: DatosNutriologo } {
@@ -18,8 +18,10 @@ export function leerNutriologo(d: Record<string, unknown>): { error: string } | 
   const apellido = String(d.apellido ?? "").trim().slice(0, 80);
   const celular = String(d.celular ?? "").replace(/\D/g, "");
   const correo = String(d.correo ?? "").trim().toLowerCase();
+  const escuela = String(d.escuela ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
   if (!nombre || !apellido) return { error: "Nombre y apellido son obligatorios." };
   if (celular.length !== 10) return { error: "El celular debe tener 10 dígitos." };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) return { error: "El correo electrónico no es válido." };
-  return { datos: { nombre, apellido, celular, correo } };
+  if (escuela.length < 3) return { error: "Escribe el nombre de la escuela donde estudió." };
+  return { datos: { nombre, apellido, celular, correo, escuela } };
 }

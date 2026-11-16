@@ -9,7 +9,7 @@ import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDe
 import { CamposMedidas } from "@/components/CamposMedidas";
 import { FrecuenciaLectura } from "@/components/TablaFrecuencia";
 import { GENEROS, ESTADOS_CIVILES } from "@/lib/historia";
-import type { ComidaDieta } from "@/lib/dieta";
+import { limpiarRecomendaciones, type ComidaDieta } from "@/lib/dieta";
 import { estructuradosDe } from "@/lib/historia";
 import { BloqueSalud } from "@/components/CamposSalud";
 import { seccionesDe, type Ficha } from "@/lib/ficha";
@@ -215,13 +215,13 @@ function ClientPlanContenido() {
     setAviso("Cita creada con éxito");
   }
 
-  async function bajarPdf(dias: Record<string, ComidaDieta[]>, fechaTxt: string) {
+  async function bajarPdf(dias: Record<string, ComidaDieta[]>, fechaTxt: string, recomendaciones: string[] = []) {
     if (!cliente) return;
     setGenerandoPdf(true);
     setErrorModal("");
     setErrorCarga("");
     try {
-      await descargarDietaPdf(dias, { cliente: `${cliente.nombre} ${cliente.apellido}`.trim(), fecha: fechaTxt });
+      await descargarDietaPdf(dias, { cliente: `${cliente.nombre} ${cliente.apellido}`.trim(), fecha: fechaTxt, recomendaciones });
     } catch {
       const msg = "No se pudo generar el PDF. Inténtalo de nuevo.";
       setErrorModal(msg);
@@ -235,9 +235,10 @@ function ClientPlanContenido() {
   async function descargarDieta(d: Dieta) {
     setErrorCarga("");
     const { data, error } = await supabase.from("dietas").select("contenido").eq("id", d.id).maybeSingle();
-    const dias = (data?.contenido as { dias?: Record<string, ComidaDieta[]> } | null)?.dias;
+    const contenido = data?.contenido as { dias?: Record<string, ComidaDieta[]>; recomendaciones?: unknown } | null;
+    const dias = contenido?.dias;
     if (error || !dias || !Object.keys(dias).length) return setErrorCarga("No se pudo cargar la dieta para descargarla.");
-    await bajarPdf(dias, fecha(d.asignada_en));
+    await bajarPdf(dias, fecha(d.asignada_en), limpiarRecomendaciones(contenido?.recomendaciones));
   }
 
   async function actualizarProgreso(e: FormEvent<HTMLFormElement>) {

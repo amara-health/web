@@ -4,8 +4,9 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Ventana from "@/components/Ventana";
 import PanelEstadisticas from "@/components/PanelEstadisticas";
+import DocumentosNutriologo from "@/components/DocumentosNutriologo";
 
-type Nutriologo = { id: string; nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; pacientes: number };
+type Nutriologo = { id: string; nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; escuela?: string | null; documentos?: number; pacientes: number };
 
 const inputClase =
   "w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base text-stone-900 placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20";
@@ -153,7 +154,7 @@ export default function HomeSuper() {
                 <div className="min-w-0">
                   <p className="font-semibold">{nombre(n)}</p>
                   <p className="truncate text-sm text-stone-500">{n.correo} · {n.celular}</p>
-                  <p className="text-sm text-stone-500">{n.pacientes} {n.pacientes === 1 ? "paciente" : "pacientes"}</p>
+                  <p className="text-sm text-stone-500">{n.escuela ? `${n.escuela} · ` : "Sin escuela registrada · "}{n.documentos ?? 0} {n.documentos === 1 ? "documento" : "documentos"} · {n.pacientes} {n.pacientes === 1 ? "paciente" : "pacientes"}</p>
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => { setErrorVentana(""); setFormulario(n); }} className={botonSecundario}>Editar</button>
@@ -175,12 +176,15 @@ export default function HomeSuper() {
             </div>
             <Campo id="celular" etiqueta="Celular" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} title="10 dígitos, solo números" required defaultValue={editando?.celular ?? ""} onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, ""); }} />
             <Campo id="correo" etiqueta="Correo electrónico" type="email" required defaultValue={editando?.correo ?? ""} autoComplete="off" />
+            <Campo id="escuela" etiqueta="Escuela donde realizó sus estudios" required minLength={3} maxLength={120} placeholder="Nombre de la universidad o escuela" defaultValue={editando?.escuela ?? ""} autoComplete="off" />
+            {!editando && <p className="text-xs text-stone-500">Los documentos (cédula, título, etc.; hasta 5 PDF) los sube el propio nutriólogo desde “Perfil profesional” al entrar a su cuenta.</p>}
             {!editando && (
               <div>
                 <Campo id="contrasena" etiqueta="Contraseña (opcional)" type="text" minLength={10} autoComplete="off" />
                 <p className="mt-1 text-xs text-stone-500">Si la dejas vacía, el sistema genera una y te la muestra una sola vez.</p>
               </div>
             )}
+            {editando && <div className="rounded-xl border border-stone-200 p-4"><DocumentosNutriologo nutriologoId={editando.id} soloLectura /></div>}
             {errorVentana && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{errorVentana}</p>}
             <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={trabajando} className={botonPrincipal}>{trabajando ? "Guardando..." : "Guardar"}</button>

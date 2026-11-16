@@ -8,7 +8,7 @@ import Ventana from "@/components/Ventana";
 import { CalificarCita, EstrellasLectura } from "@/components/Estrellas";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, type Medidas } from "@/lib/medidas";
-import { lineaItem, type ComidaDieta, type GrupoDieta } from "@/lib/dieta";
+import { lineaItem, limpiarRecomendaciones, sumarNutrimentos, textoNutr, type ComidaDieta, type GrupoDieta } from "@/lib/dieta";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
 
 const FRASES = [
@@ -22,8 +22,8 @@ const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "
 
 type Comida = { momento: string; detalle: string; nombre?: string | null; grupos?: GrupoDieta[] };
 const capitalizar = (t: string) => (t ? t.charAt(0).toLocaleUpperCase("es-MX") + t.slice(1).toLocaleLowerCase("es-MX") : t);
-type Dieta = { id: string; nombre: string; periodo: string; fecha: string; activa: boolean; dias: Record<string, Comida[]> };
-type FilaDieta = { id: string; nombre: string; estado: string; asignada_en: string; reemplazada_en: string | null; kcal: number | null; nutriologo_nombre: string; contenido: { dias?: Record<string, Comida[]> } | null };
+type Dieta = { id: string; nombre: string; periodo: string; fecha: string; activa: boolean; dias: Record<string, Comida[]>; recomendaciones: string[] };
+type FilaDieta = { id: string; nombre: string; estado: string; asignada_en: string; reemplazada_en: string | null; kcal: number | null; nutriologo_nombre: string; contenido: { dias?: Record<string, Comida[]>; recomendaciones?: unknown } | null };
 type Cita = { id: string; cuando: Date; estado: string; pagado: boolean; monto: number | null; metodo: string | null; estrellas: number | null; comentario: string | null };
 type FilaCita = { id: string; fecha_hora: string; estado: string; pago_estado: string; monto: number | null; pago_metodo: string | null; satisfaccion: number | null; satisfaccion_comentario: string | null };
 const dinero = (n: number) => n.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
@@ -65,6 +65,11 @@ function VistaDieta({ dieta, diaInicial }: { dieta: Dieta; diaInicial: string })
           </button>
         ))}
       </div>
+      {comidas.length && comidas.some((c) => c.grupos?.some((g) => g.items.some((x) => x.nutr))) ? (
+        <p className="mt-3 rounded-xl bg-emerald-50 px-4 py-2 text-sm text-stone-900">
+          Total del día (estimado): <span className="font-semibold">{textoNutr(sumarNutrimentos(comidas as never))}</span>
+        </p>
+      ) : null}
       {comidas.length ? (
         <ul className="mt-3 divide-y divide-stone-200">
           {comidas.map((c) => (
@@ -78,7 +83,10 @@ function VistaDieta({ dieta, diaInicial }: { dieta: Dieta; diaInicial: string })
                       {g.titulo && <p className="text-sm italic text-stone-500">{g.titulo}</p>}
                       <ul className="text-stone-500">
                         {g.items.map((it, ii) => (
-                          <li key={ii}>- {lineaItem(it)}</li>
+                          <li key={ii}>
+                            - {lineaItem(it)}
+                            {it.nutr && <span className="block pl-3 text-xs text-stone-500">{textoNutr(it.nutr)}</span>}
+                          </li>
                         ))}
                       </ul>
                     </div>
@@ -92,6 +100,16 @@ function VistaDieta({ dieta, diaInicial }: { dieta: Dieta; diaInicial: string })
         </ul>
       ) : (
         <p className="mt-3 rounded-xl bg-emerald-50 p-4 text-stone-500">Esta dieta no tiene comidas registradas para este día.</p>
+      )}
+      {dieta.recomendaciones.length > 0 && (
+        <section className="mt-5 rounded-2xl border border-blue-200 bg-blue-50 p-5 text-blue-950">
+          <h3 className="font-semibold text-blue-900">Recomendaciones para ti</h3>
+          <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+            {dieta.recomendaciones.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ol>
+        </section>
       )}
     </>
   );
@@ -156,6 +174,7 @@ export default function HomeClient() {
           fecha: new Date(x.asignada_en).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" }),
           activa: x.estado === "actual",
           dias: x.contenido?.dias ?? {},
+          recomendaciones: limpiarRecomendaciones(x.contenido?.recomendaciones),
         }))
       );
       const mc = await supabase.from("medidas").select(COLUMNAS_MEDIDAS_CITA).not("cita_id", "is", null).order("created_at", { ascending: true });
@@ -178,7 +197,7 @@ export default function HomeClient() {
     setErrorPdf("");
     setBajandoPdf(d.id);
     try {
-      await descargarDietaPdf(d.dias as unknown as Record<string, ComidaDieta[]>, { cliente: nombreCompleto || nombre || "Paciente", fecha: d.fecha });
+      await descargarDietaPdf(d.dias as unknown as Record<string, ComidaDieta[]>, { cliente: nombreCompleto || nombre || "Paciente", fecha: d.fecha, recomendaciones: d.recomendaciones });
     } catch {
       setErrorPdf("No pudimos generar el PDF. Inténtalo de nuevo.");
     }

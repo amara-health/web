@@ -1,9 +1,8 @@
 "use client";
 
-import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
+import { FormEvent, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import type { SubgrupoId } from "@/lib/smae";
 import { createClient } from "@/lib/supabase/client";
 import QrCobro from "@/components/QrCobro";
 import { CAMPOS_MEDIDAS, COLUMNAS_MEDIDAS, COLUMNAS_OBLIGATORIAS, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
@@ -11,7 +10,7 @@ import { CamposMedidas } from "@/components/CamposMedidas";
 import Ventana from "@/components/Ventana";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { estructuradosDe } from "@/lib/historia";
-import { ALCANCE_COMPLETO, MAX_COLACIONES, TIEMPOS_PRINCIPALES, detalleDe, type DietaGen, type TiempoPrincipal } from "@/lib/dieta";
+import { ALCANCE_COMPLETO, MAX_COLACIONES, TIEMPOS_PRINCIPALES, detalleDe, type DietaGen, type TiempoPrincipal, limpiarRecomendaciones, sumarNutrimentos, textoNutr, type Nutrimentos } from "@/lib/dieta";
 import { revisarAlergias, type AlertaAlergia } from "@/lib/alergias";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
 import { ACTIVIDADES, KCAL_MAX, KCAL_MIN, MACROS_POR_OBJETIVO, OBJETIVOS, desglosarKcal, gramosDe, macrosValidos, type ActividadId, type ObjetivoId } from "@/lib/calorias";
@@ -71,20 +70,18 @@ function CitaContenido() {
   const [kcalEdit, setKcalEdit] = useState<string | null>(null);
   const [macroEdit, setMacroEdit] = useState<{ p: string; c: string; g: string } | null>(null);
   const [notaDieta, setNotaDieta] = useState("");
+  const [alimentacion, setAlimentacion] = useState<"omnivora" | "vegetariana" | "vegana">("omnivora");
   const [observaciones, setObservaciones] = useState(""); // comentarios para "Generar otra dieta"
   const [tiemposSel, setTiemposSel] = useState<TiempoPrincipal[]>(ALCANCE_COMPLETO.tiempos);
   const [colaciones, setColaciones] = useState(ALCANCE_COMPLETO.colaciones);
   const [dietaGen, setDietaGen] = useState<DietaGen | null>(null);
-  const [porcionesEditadas, setPorcionesEditadas] = useState(false);
-  // El catálogo de alimentos (más de 1,800) se carga solo cuando hay una dieta que editar.
-  const [cat, setCat] = useState<typeof import("@/lib/smae") | null>(null);
-  useEffect(() => {
-    if (dietaGen && !cat) void import("@/lib/smae").then(setCat);
-  }, [dietaGen, cat]);
+  // Recomendaciones para el paciente: una por línea; el nutriólogo las puede editar antes de guardar.
+  const [recomendacionesTxt, setRecomendacionesTxt] = useState("");
+  // Por qué la IA propuso esta dieta: solo se muestra al nutriólogo; no se guarda ni sale en el PDF.
+  const [justificacion, setJustificacion] = useState<string[]>([]);
+  const recomendaciones = () => limpiarRecomendaciones(recomendacionesTxt.split("\n"));
   const [agregando, setAgregando] = useState<{ dia: string; ic: number } | null>(null);
-  const [nuevoSub, setNuevoSub] = useState<SubgrupoId | "">("");
-  const [nuevoBusca, setNuevoBusca] = useState("");
-  const [nuevoId, setNuevoId] = useState("");
+  const [nuevoAlimento, setNuevoAlimento] = useState("");
   const [nuevoPorcion, setNuevoPorcion] = useState("");
   const [dietaGuardada, setDietaGuardada] = useState<{ fecha: string } | null>(null);
 
@@ -142,7 +139,6 @@ function CitaContenido() {
 
   // ───── Edición de la dieta generada ─────
   function editarComida(dia: string, iComida: number, f: (c: DietaGen["dias"][string][number]) => DietaGen["dias"][string][number]) {
-    setPorcionesEditadas(true);
     setDietaGen((d) => {
       if (!d) return d;
       const comidas = d.dias[dia].map((c, ci) => (ci === iComida ? f(c) : c));
@@ -150,45 +146,63 @@ function CitaContenido() {
     });
   }
   const conDetalle = (c: DietaGen["dias"][string][number], grupos: typeof c.grupos) => ({ ...c, grupos, detalle: detalleDe({ nombre: c.nombre, grupos }) });
-  const cambiarItem = (dia: string, ic: number, ig: number, ii: number, campo: "porcion", valor: string) =>
-    editarComida(dia, ic, (c) => conDetalle(c, c.grupos.map((g, gi) => (gi !== ig ? g : { ...g, items: g.items.map((it, k) => (k === ii ? { ...it, [campo]: valor } : it)) }))));
-  const tituloGrupo = (sub: string, eq: number) => `${cat?.SUBGRUPOS[sub as SubgrupoId]?.nombre ?? sub} · ${eq} ${eq === 1 ? "equivalente" : "equivalentes"}`;
-  // Cambia el ingrediente por otro del mismo subgrupo; la cantidad se recalcula con los mismos equivalentes.
-  function cambiarAlimento(dia: string, ic: number, ig: number, ii: number, idAlimento: number) {
-    const a = cat?.ALIMENTO_POR_ID.get(idAlimento);
-    if (!a) return;
-    editarComida(dia, ic, (c) => conDetalle(c, c.grupos.map((g, gi) => (gi !== ig ? g : { ...g, items: g.items.map((it, k) => (k === ii ? { ...it, alimento: a.alimento, porcion: cat!.porcionTxt(a, it.equivalentes ?? 1) } : it)) }))));
-  }
+  // Todo ingrediente es texto libre: el nutriólogo puede cambiar el nombre y la porción, quitarlo o agregar otros.
+  const cambiarItem = (dia: string, ic: number, ig: number, ii: number, campo: "alimento" | "porcion", valor: string) =>
+    editarComida(dia, ic, (c) => conDetalle(c, c.grupos.map((g, gi) => (gi !== ig ? g : { ...g, items: g.items.map((it, k) => (k === ii ? { ...it, [campo]: valor, nutr: undefined } : it)) }))));
   function quitarItem(dia: string, ic: number, ig: number, ii: number) {
-    editarComida(dia, ic, (c) =>
-      conDetalle(
-        c,
-        c.grupos.flatMap((g, gi) => {
-          if (gi !== ig) return [g];
-          const quitado = g.items[ii];
-          const items = g.items.filter((_, k) => k !== ii);
-          if (!items.length) return [];
-          const sub = quitado?.subgrupo;
-          const eq = sub ? items.reduce((n, x) => n + (x.equivalentes ?? 0), 0) : 0;
-          return [sub && eq > 0 ? { ...g, titulo: tituloGrupo(sub, eq), items } : { ...g, items }];
-        })
-      )
-    );
+    editarComida(dia, ic, (c) => conDetalle(c, c.grupos.map((g, gi) => (gi !== ig ? g : { ...g, items: g.items.filter((_, k) => k !== ii) })).filter((g) => g.items.length > 0)));
   }
-  function agregarItem(dia: string, ic: number, idAlimento: number, porcion: string) {
-    const a = cat?.ALIMENTO_POR_ID.get(idAlimento);
-    if (!a) return;
-    const nuevo = { alimento: a.alimento, porcion: porcion.trim() || cat!.porcionTxt(a, 1), subgrupo: a.grupo, equivalentes: 1 };
-    editarComida(dia, ic, (c) => {
-      const ig = c.grupos.findIndex((g) => g.items.some((x) => x.subgrupo === a.grupo));
-      if (ig < 0) return conDetalle(c, [...c.grupos, { titulo: tituloGrupo(a.grupo, 1), items: [nuevo] }]);
-      return conDetalle(c, c.grupos.map((g, gi) => {
-        if (gi !== ig) return g;
-        const items = [...g.items, nuevo];
-        return { ...g, titulo: tituloGrupo(a.grupo, items.reduce((n, x) => n + (x.equivalentes ?? 0), 0)), items };
-      }));
-    });
+  function agregarItem(dia: string, ic: number, alimento: string, porcion: string) {
+    const nuevo = { alimento: alimento.trim().slice(0, 80), porcion: porcion.trim().slice(0, 60) || "1 porción" };
+    if (!nuevo.alimento) return;
+    editarComida(dia, ic, (c) => conDetalle(c, c.grupos.length ? c.grupos.map((g, gi) => (gi === c.grupos.length - 1 ? { ...g, items: [...g.items, nuevo] } : g)) : [{ titulo: null, items: [nuevo] }]));
   }
+  // ───── Aporte nutrimental por ingrediente ─────
+  // Al cambiar un alimento o una porción su dato se borra y se vuelve a estimar (con pausa de ~0.8 s para no pedirlo en cada tecla).
+  const cacheNutr = useRef(new Map<string, Nutrimentos>());
+  const enVuelo = useRef(new Set<string>());
+  const claveNutr = (a: string, p: string) => `${a.trim().toLowerCase()}|${p.trim().toLowerCase()}`;
+  useEffect(() => {
+    if (!dietaGen) return;
+    const pendientes = new Map<string, { alimento: string; porcion: string }>();
+    let hayCache = false;
+    for (const cs of Object.values(dietaGen.dias)) for (const c of cs) for (const g of c.grupos) for (const it of g.items) {
+      if (it.nutr !== undefined || !it.alimento.trim() || !it.porcion.trim()) continue;
+      const k = claveNutr(it.alimento, it.porcion);
+      if (cacheNutr.current.has(k)) hayCache = true;
+      else if (!enVuelo.current.has(k)) pendientes.set(k, { alimento: it.alimento.trim(), porcion: it.porcion.trim() });
+    }
+    const aplicar = (mapa: Map<string, Nutrimentos | null>) =>
+      setDietaGen((d) => d && ({ ...d, dias: Object.fromEntries(Object.entries(d.dias).map(([dia, cs]) => [dia, cs.map((c) => ({ ...c, grupos: c.grupos.map((g) => ({ ...g, items: g.items.map((it) => (it.nutr === undefined && mapa.has(claveNutr(it.alimento, it.porcion)) ? { ...it, nutr: mapa.get(claveNutr(it.alimento, it.porcion)) } : it)) })) }))])) }));
+    if (hayCache) aplicar(cacheNutr.current);
+    if (!pendientes.size) return;
+    const t = setTimeout(async () => {
+      const lista = [...pendientes.entries()];
+      lista.forEach(([k]) => enVuelo.current.add(k));
+      const mapa = new Map<string, Nutrimentos | null>();
+      try {
+        const r = await fetch("/api/dietas/nutrimentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: lista.map(([, v]) => v) }) });
+        const data = r.ok ? ((await r.json()) as { resultados?: (Nutrimentos | null)[] }) : null;
+        lista.forEach(([k], i) => {
+          const n = data?.resultados?.[i] ?? null;
+          if (n) cacheNutr.current.set(k, n);
+          mapa.set(k, n);
+        });
+      } catch {
+        lista.forEach(([k]) => mapa.set(k, null));
+      } finally {
+        lista.forEach(([k]) => enVuelo.current.delete(k));
+      }
+      aplicar(mapa);
+    }, 800);
+    return () => clearTimeout(t);
+  }, [dietaGen]);
+  const reintentarNutr = (dia: string, ic: number, ig: number, ii: number) =>
+    editarComida(dia, ic, (c) => ({ ...c, grupos: c.grupos.map((g, gi) => (gi !== ig ? g : { ...g, items: g.items.map((it, k) => (k === ii ? { ...it, nutr: undefined } : it)) })) }));
+  // Totales por día en vivo: suma de los ingredientes (incluye los cambios del nutriólogo).
+  const totalesVivos = useMemo(() => (dietaGen ? Object.fromEntries(Object.entries(dietaGen.dias).map(([dia, cs]) => [dia, sumarNutrimentos(cs)])) : null), [dietaGen]);
+  const calculando = !!dietaGen && Object.values(dietaGen.dias).some((cs) => cs.some((c) => c.grupos.some((g) => g.items.some((x) => x.nutr === undefined && x.alimento.trim() && x.porcion.trim()))));
+
   const cambiarNombre = (dia: string, ic: number, valor: string) =>
     editarComida(dia, ic, (c) => ({ ...c, nombre: valor.trim() ? valor.slice(0, 80) : null, detalle: detalleDe({ nombre: valor.trim() ? valor : null, grupos: c.grupos }) }));
 
@@ -270,16 +284,17 @@ function CitaContenido() {
     setError("");
     setDietaGen(null);
     setAviso("");
-    setPorcionesEditadas(false);
     try {
       const res = await fetch("/api/dietas/generar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clienteId: paciente.id, objetivo, actividad, kcal, nota: notaDieta.trim(), macros: macrosNum, alcance: { tiempos: tiemposSel, colaciones }, observaciones: obs, dietaAnterior: anterior }),
+        body: JSON.stringify({ clienteId: paciente.id, objetivo, actividad, kcal, nota: notaDieta.trim(), macros: macrosNum, alcance: { tiempos: tiemposSel, colaciones }, alimentacion, observaciones: obs, dietaAnterior: anterior }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "No se pudo generar la dieta. Inténtalo de nuevo.");
       setDietaGen(json.dieta as DietaGen);
+      setRecomendacionesTxt(limpiarRecomendaciones((json.dieta as DietaGen).recomendaciones).join("\n"));
+      setJustificacion(Array.isArray(json.justificacion) ? (json.justificacion as unknown[]).filter((t): t is string => typeof t === "string" && !!t.trim()) : []);
       setObservaciones("");
       setAviso(typeof json.aviso === "string" ? json.aviso : "");
     } catch (err) {
@@ -294,12 +309,13 @@ function CitaContenido() {
     if (Object.values(dietaGen.dias).some((cs) => cs.some((c) => c.grupos.some((g) => g.items.some((x) => !x.porcion.trim()))))) {
       return setError("Todas las porciones deben tener un valor. Regresa al paso Dieta para completarlas.");
     }
+    if (calculando) return setError("Espera un momento: aún se está calculando el aporte nutrimental de los ingredientes que cambiaste.");
     setGuardando(true);
     setError("");
     const { error: err } = await supabase.rpc("asignar_dieta", {
       p_cliente_id: paciente.id,
       p_nombre: `Dieta semanal · ${new Date().toLocaleDateString("es-MX")}`,
-      p_contenido: { resumen: dietaGen.resumen, dias: dietaGen.dias, totales: dietaGen.totales, meta: dietaGen.meta, alcance: dietaGen.alcance, objetivo, actividad },
+      p_contenido: { resumen: dietaGen.resumen, recomendaciones: recomendaciones(), dias: dietaGen.dias, totales: totalesVivos ?? dietaGen.totales, meta: dietaGen.meta, alcance: dietaGen.alcance, alimentacion: dietaGen.alimentacion, objetivo, actividad },
       p_cita_id: id, // la cita en la que se asignó; queda en el historial de la dieta
     });
     setGuardando(false);
@@ -312,7 +328,7 @@ function CitaContenido() {
     setGenerandoPdf(true);
     setError("");
     try {
-      await descargarDietaPdf(dietaGen.dias, { cliente: `${paciente.nombre} ${paciente.apellido}`.trim(), fecha: dietaGuardada.fecha, meta: dietaGen.meta });
+      await descargarDietaPdf(dietaGen.dias, { cliente: `${paciente.nombre} ${paciente.apellido}`.trim(), fecha: dietaGuardada.fecha, recomendaciones: recomendaciones(), meta: dietaGen.meta });
     } catch {
       setError("No se pudo generar el PDF. Inténtalo de nuevo.");
     } finally {
@@ -488,17 +504,26 @@ function CitaContenido() {
                   {dietaGen.meta && (
                     <p className="mt-3 text-sm text-stone-500">
                       Meta: {dietaGen.meta.kcal} kcal · P {dietaGen.meta.macros.p} % · C {dietaGen.meta.macros.c} % · G {dietaGen.meta.macros.g} %
-                      {porcionesEditadas && dietaGen.totales && " · Los totales por día se calcularon con los equivalentes del SMAE y no se recalculan al editar porciones o ingredientes."}
+                      {" · El aporte de cada ingrediente es una estimación de la IA y se recalcula solo cuando cambias un ingrediente o su porción; los totales por día son la suma."}
                     </p>
+                  )}
+                  {justificacion.length > 0 && (
+                    <details open className="mt-4 rounded-xl border border-violet-200 bg-violet-50 p-4 text-violet-950">
+                      <summary className="cursor-pointer font-semibold text-violet-900">Por qué la IA propone esta dieta (solo para ti)</summary>
+                      <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm">
+                        {justificacion.map((t, i) => <li key={i}>{t}</li>)}
+                      </ul>
+                      <p className="mt-2 text-xs text-violet-900/70">Es una explicación de la IA con los datos del paciente y el menú tal como se generó; no se actualiza si editas la dieta, no se guarda y no sale en el PDF ni la ve el paciente. Valídala con tu criterio profesional.</p>
+                    </details>
                   )}
                   <div className="mt-4 space-y-2">
                     {Object.entries(dietaGen.dias).map(([dia, comidas], di) => (
                       <details key={dia} open={di === 0} className="rounded-xl border border-stone-200 p-4">
                         <summary className="cursor-pointer font-semibold">
                           {dia}
-                          {dietaGen.totales?.[dia] && (
+                          {(totalesVivos?.[dia] ?? dietaGen.totales?.[dia]) && (
                             <span className="ml-2 text-sm font-normal text-stone-500">
-                              ~{dietaGen.totales[dia].kcal} kcal · P {dietaGen.totales[dia].proteinas} g · C {dietaGen.totales[dia].carbohidratos} g · G {dietaGen.totales[dia].grasas} g
+                              ~{(totalesVivos?.[dia] ?? dietaGen.totales![dia]).kcal} kcal · P {(totalesVivos?.[dia] ?? dietaGen.totales![dia]).proteinas} g · C {(totalesVivos?.[dia] ?? dietaGen.totales![dia]).carbohidratos} g · G {(totalesVivos?.[dia] ?? dietaGen.totales![dia]).grasas} g
                             </span>
                           )}
                         </summary>
@@ -520,37 +545,20 @@ function CitaContenido() {
                                   <ul className="mt-1 space-y-2">
                                     {g.items.map((it, ii) => (
                                       <li key={ii} className="flex flex-wrap items-center gap-2">
-                                        {cat && it.subgrupo ? (
-                                          <select
-                                            aria-label={`Ingrediente (${dia}, ${c.momento}): ${it.alimento}`}
-                                            value={String(cat.CATALOGO.find((a) => a.grupo === it.subgrupo && a.alimento === it.alimento)?.id ?? "actual")}
-                                            onChange={(e) => cambiarAlimento(dia, ci, gi, ii, Number(e.target.value))}
-                                            className={`min-w-0 flex-1 rounded-lg border px-3 py-1.5 text-sm focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
-                                              clavesAlerta.has(`${dia}|${c.momento}|${it.alimento}`) ? "border-red-500 bg-red-50 font-semibold text-red-500" : "border-stone-200 bg-stone-50"
-                                            }`}
-                                          >
-                                            {!cat.CATALOGO.some((a) => a.grupo === it.subgrupo && a.alimento === it.alimento) && <option value="actual">{it.alimento}</option>}
-                                            <optgroup label="Comunes">
-                                              {cat.CATALOGO.filter((a) => a.grupo === it.subgrupo && a.comun).map((a) => <option key={a.id} value={a.id}>{a.alimento}</option>)}
-                                            </optgroup>
-                                            <optgroup label="Otros">
-                                              {cat.CATALOGO.filter((a) => a.grupo === it.subgrupo && !a.comun).map((a) => <option key={a.id} value={a.id}>{a.alimento}</option>)}
-                                            </optgroup>
-                                          </select>
-                                        ) : (
-                                          <span
-                                            className={`min-w-0 flex-1 rounded-lg px-3 py-1.5 text-sm ${
-                                              clavesAlerta.has(`${dia}|${c.momento}|${it.alimento}`) ? "bg-red-50 font-semibold text-red-500" : "bg-stone-50"
-                                            }`}
-                                          >
-                                            {it.alimento}
-                                          </span>
-                                        )}
+                                        <input
+                                          aria-label={`Ingrediente (${dia}, ${c.momento}): ${it.alimento}`}
+                                          value={it.alimento}
+                                          onChange={(e) => cambiarItem(dia, ci, gi, ii, "alimento", e.target.value)}
+                                          maxLength={80}
+                                          className={`min-w-0 flex-1 rounded-lg border px-3 py-1.5 text-sm focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
+                                            clavesAlerta.has(`${dia}|${c.momento}|${it.alimento}`) ? "border-red-500 bg-red-50 font-semibold text-red-500" : "border-stone-200 bg-stone-50"
+                                          }`}
+                                        />
                                         <input
                                           aria-label={`Porción de ${it.alimento} (${dia}, ${c.momento})`}
                                           value={it.porcion}
                                           onChange={(e) => cambiarItem(dia, ci, gi, ii, "porcion", e.target.value)}
-                                          maxLength={40}
+                                          maxLength={60}
                                           className="w-28 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
                                         />
                                         <button
@@ -561,6 +569,15 @@ function CitaContenido() {
                                         >
                                           ✕
                                         </button>
+                                        <p className="w-full pl-1 text-xs text-stone-500" aria-live="polite">
+                                          {it.nutr ? (
+                                            <>Aporta: {textoNutr(it.nutr)}</>
+                                          ) : it.nutr === null ? (
+                                            <>No se pudo estimar. <button type="button" onClick={() => reintentarNutr(dia, ci, gi, ii)} className="font-semibold text-emerald-700 hover:underline">Reintentar</button></>
+                                          ) : it.alimento.trim() && it.porcion.trim() ? (
+                                            "Calculando aporte…"
+                                          ) : null}
+                                        </p>
                                       </li>
                                     ))}
                                   </ul>
@@ -569,35 +586,18 @@ function CitaContenido() {
                               {agregando?.dia === dia && agregando.ic === ci ? (
                                 <div className="mt-3 space-y-2 rounded-xl border border-emerald-700/30 bg-emerald-50 p-3">
                                   <p className="text-sm font-semibold">Agregar ingrediente a {c.momento}</p>
-                                  <select aria-label="Grupo del ingrediente nuevo" value={nuevoSub} onChange={(e) => { setNuevoSub(e.target.value as SubgrupoId | ""); setNuevoId(""); setNuevoPorcion(""); }} className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm">
-                                    <option value="">Elige un grupo de alimentos</option>
-                                    {cat && (Object.keys(cat.SUBGRUPOS) as SubgrupoId[]).filter((g) => cat.CATALOGO.some((a) => a.grupo === g)).map((g) => <option key={g} value={g}>{cat.SUBGRUPOS[g].nombre}</option>)}
-                                  </select>
-                                  {nuevoSub && cat && (
-                                    <>
-                                      <input aria-label="Buscar ingrediente" value={nuevoBusca} onChange={(e) => setNuevoBusca(e.target.value)} placeholder="Buscar (por ejemplo: pollo)" className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm" />
-                                      <select
-                                        aria-label="Ingrediente nuevo"
-                                        value={nuevoId}
-                                        onChange={(e) => { setNuevoId(e.target.value); const a = cat.ALIMENTO_POR_ID.get(Number(e.target.value)); setNuevoPorcion(a ? cat.porcionTxt(a, 1) : ""); }}
-                                        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm"
-                                      >
-                                        <option value="">Elige un ingrediente</option>
-                                        {cat.CATALOGO.filter((a) => a.grupo === nuevoSub && (!nuevoBusca.trim() || cat.sinAcentos(a.alimento).includes(cat.sinAcentos(nuevoBusca.trim())))).sort((x, y) => Number(y.comun) - Number(x.comun)).slice(0, 150).map((a) => <option key={a.id} value={a.id}>{a.alimento}</option>)}
-                                      </select>
-                                      <div className="flex items-center gap-2">
-                                        <label htmlFor="porcion-nueva" className="text-sm">Porción</label>
-                                        <input id="porcion-nueva" value={nuevoPorcion} onChange={(e) => setNuevoPorcion(e.target.value)} maxLength={40} className="w-32 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm" />
-                                      </div>
-                                    </>
-                                  )}
+                                  <input aria-label="Ingrediente nuevo" value={nuevoAlimento} onChange={(e) => setNuevoAlimento(e.target.value)} maxLength={80} placeholder="Ingrediente (por ejemplo: aguacate)" className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm" />
+                                  <div className="flex items-center gap-2">
+                                    <label htmlFor="porcion-nueva" className="text-sm">Porción</label>
+                                    <input id="porcion-nueva" value={nuevoPorcion} onChange={(e) => setNuevoPorcion(e.target.value)} maxLength={60} placeholder="1/4 pieza" className="w-40 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm" />
+                                  </div>
                                   <div className="flex gap-2">
-                                    <button type="button" disabled={!nuevoId} onClick={() => { agregarItem(dia, ci, Number(nuevoId), nuevoPorcion); setAgregando(null); }} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">Agregar</button>
+                                    <button type="button" disabled={!nuevoAlimento.trim()} onClick={() => { agregarItem(dia, ci, nuevoAlimento, nuevoPorcion); setAgregando(null); }} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">Agregar</button>
                                     <button type="button" onClick={() => setAgregando(null)} className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm font-semibold">Cancelar</button>
                                   </div>
                                 </div>
                               ) : (
-                                <button type="button" disabled={!cat} onClick={() => { setAgregando({ dia, ic: ci }); setNuevoSub(""); setNuevoBusca(""); setNuevoId(""); setNuevoPorcion(""); }} className="mt-2 text-sm font-semibold text-emerald-700 hover:underline disabled:opacity-50">
+                                <button type="button" onClick={() => { setAgregando({ dia, ic: ci }); setNuevoAlimento(""); setNuevoPorcion(""); }} className="mt-2 text-sm font-semibold text-emerald-700 hover:underline ">
                                   + Agregar ingrediente
                                 </button>
                               )}
@@ -607,6 +607,19 @@ function CitaContenido() {
                       </details>
                     ))}
                   </div>
+                  <section className="mt-5 rounded-xl border border-blue-200 bg-blue-50 p-4">
+                    <label htmlFor="recomendaciones" className="block font-semibold text-blue-900">Recomendaciones para el paciente</label>
+                    <p className="mb-2 text-sm text-blue-900/80">La IA las propone según esta dieta y el perfil del paciente. Escribe una por línea; puedes editarlas o borrarlas. Se guardan con la dieta y salen en el PDF, después del menú.</p>
+                    <textarea
+                      id="recomendaciones"
+                      rows={8}
+                      value={recomendacionesTxt}
+                      onChange={(e) => setRecomendacionesTxt(e.target.value)}
+                      placeholder="Aún no hay recomendaciones: escríbelas aquí, una por línea."
+                      className="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm text-blue-950 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+                    />
+                    <p className="mt-1 text-xs text-blue-900/70">{recomendaciones().length} {recomendaciones().length === 1 ? "recomendación" : "recomendaciones"} (máximo 10).</p>
+                  </section>
                   <div className="mt-5">
                     <label htmlFor="observaciones" className="mb-1 block text-sm font-medium">Observaciones para la nueva dieta (opcional)</label>
                     <textarea id="observaciones" rows={3} maxLength={500} value={observaciones} onChange={(e) => setObservaciones(e.target.value)} placeholder="Por ejemplo: demasiado pollo, cambia el desayuno del lunes, menos platillos con arroz." className={inputClase} />
@@ -658,6 +671,15 @@ function CitaContenido() {
                       <button type="button" onClick={() => setMacroEdit(null)} className="mt-1 text-sm font-medium text-emerald-700 hover:underline">Usar el reparto sugerido para este objetivo</button>
                     )}
                   </fieldset>
+                  <div>
+                    <label htmlFor="alimentacion" className="mb-1 block text-sm font-medium">Tipo de alimentación</label>
+                    <select id="alimentacion" value={alimentacion} onChange={(e) => setAlimentacion(e.target.value as "omnivora" | "vegetariana" | "vegana")} className={inputClase}>
+                      <option value="omnivora">Omnívora (con carne)</option>
+                      <option value="vegetariana">Vegetariana (con huevo y lácteos)</option>
+                      <option value="vegana">Vegana (solo origen vegetal)</option>
+                    </select>
+                    {alimentacion !== "omnivora" && <p className="mt-1 text-sm text-stone-500">El servidor revisa cada alimento que propone la IA y le pide corregir los que no correspondan.</p>}
+                  </div>
                   <fieldset>
                     <legend className="mb-1 text-sm font-medium">Tiempos de comida</legend>
                     <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -749,7 +771,7 @@ function CitaContenido() {
 
         {verProceso && dietaGen && (
           <Ventana titulo="Proceso de esta dieta" onClose={() => setVerProceso(false)} ancho="max-w-3xl">
-            <ProcesoDieta dieta={dietaGen} desglose={desglose} actividad={actividad} objetivo={objetivo} />
+            <ProcesoDieta dieta={totalesVivos ? { ...dietaGen, totales: totalesVivos } : dietaGen} desglose={desglose} actividad={actividad} objetivo={objetivo} />
           </Ventana>
         )}
 
@@ -779,7 +801,7 @@ function CitaContenido() {
 }
 
 // Muestra el procedimiento con los datos reales del paciente. Los cálculos los hace el código de la app (no la IA);
-// la IA solo elige los alimentos del SMAE a partir de la meta que se confirma.
+// la IA propone el menú a partir de la meta que se confirma.
 function ExplicacionCalculo(d: { sinEquivalentes?: boolean; desglose: ReturnType<typeof desglosarKcal>; actividad: ActividadId; objetivo: ObjetivoId; kcalMeta: number; macros: { p: number; c: number; g: number } }) {
   const fila = "rounded-xl bg-stone-50 px-4 py-3 text-sm";
   const mono = "font-mono text-[13px]";
@@ -792,7 +814,7 @@ function ExplicacionCalculo(d: { sinEquivalentes?: boolean; desglose: ReturnType
 
   return (
     <div className="space-y-5">
-      <p className="text-sm text-stone-500">Estos cálculos los hace el código de la app con datos del paciente; la IA no interviene en ellos. Después, la IA elige alimentos del SMAE (5.ª edición) para completar los equivalentes de cada comida.</p>
+      <p className="text-sm text-stone-500">Estos cálculos los hace el código de la app con datos del paciente; la IA no interviene en ellos. Después, la IA propone el menú de cocina mexicana con porciones que se acerquen a esa meta.</p>
 
       <section>
         <h3 className="mb-2 font-semibold">1. Gasto energético total (GET)</h3>
@@ -852,10 +874,10 @@ function ExplicacionCalculo(d: { sinEquivalentes?: boolean; desglose: ReturnType
 
       {!d.sinEquivalentes && (
       <section>
-        <h3 className="mb-2 font-semibold">3. Equivalentes del SMAE</h3>
+        <h3 className="mb-2 font-semibold">3. Menú propuesto por la IA</h3>
         <div className={fila}>
-          <p>Con los gramos de cada macronutriente, el código reparte equivalentes por grupo (verduras, frutas, cereales, leguminosas, origen animal, leche y grasas) y los distribuye en las 5 comidas del día. Cada equivalente aporta lo que indica el SMAE; por ejemplo, un equivalente de cereal sin grasa son 70 kcal, 2 g de proteína y 15 g de hidratos de carbono.</p>
-          <p className="mt-2">Los totales de cada día se calculan sumando los alimentos elegidos del catálogo del SMAE.</p>
+          <p>La IA recibe la meta de calorías, los gramos de cada macronutriente, cuántas calorías debe cubrir cada tiempo de comida (desayuno 25 %, comida 35 %, cena 25 % y colaciones 15 %) y los datos de salud del paciente. Propone platillos de la cocina mexicana con porciones y estima lo que aporta cada alimento.</p>
+          <p className="mt-2">El código suma esas estimaciones por día, revisa alergias, intolerancias y tipo de alimentación, y le pide a la IA corregir el día si algo no cuadra.</p>
         </div>
       </section>
       )}
@@ -872,99 +894,19 @@ function ProcesoDieta({ dieta, desglose, actividad, objetivo }: { dieta: DietaGe
   const th = "px-2 py-1.5 text-left text-xs font-semibold text-stone-500";
   const td = "px-2 py-1.5 align-top";
   const meta = dieta.meta;
-  const smae = dieta.smae;
   if (!meta) return <p className={caja}>Esta dieta no trae el detalle del cálculo.</p>;
   const g = gramosDe(meta.kcal, meta.macros);
   const r1 = (n: number) => Math.round(n * 10) / 10;
-  const filas = smae ? Object.values(smae.plan) : [];
-  const tot = filas.reduce((t, f) => ({ eq: t.eq + f.equivalentes, kcal: t.kcal + f.kcal * f.equivalentes, p: t.p + f.p * f.equivalentes, l: t.l + f.l * f.equivalentes, hc: t.hc + f.hc * f.equivalentes }), { eq: 0, kcal: 0, p: 0, l: 0, hc: 0 });
 
   return (
     <div className="space-y-6">
-      <p className="text-sm text-stone-500">Así se llegó a esta dieta, paso por paso. El código hizo todos los cálculos; la IA solo eligió alimentos del catálogo del SMAE (5.ª edición) y nombró los platillos. Revisa cada paso para validar el resultado.</p>
+      <p className="text-sm text-stone-500">Así se llegó a esta dieta, paso por paso. El código calculó la meta y los gramos; la IA propuso los platillos, las porciones y lo que aporta cada alimento, y el código sumó los totales y revisó las restricciones. Revisa cada paso para validar el resultado.</p>
 
       <ExplicacionCalculo sinEquivalentes desglose={desglose} actividad={actividad} objetivo={objetivo} kcalMeta={meta.kcal} macros={meta.macros} />
 
-      {smae && (
-        <>
-          <section>
-            <h3 className="mb-2 font-semibold">3. Equivalentes por día</h3>
-            <p className="mb-2 text-sm text-stone-500">Se reparten equivalentes por grupo hasta cubrir los gramos de cada macronutriente. Subtotal = equivalentes × aporte de un equivalente (valores del SMAE).</p>
-            <div className="overflow-x-auto rounded-xl border border-stone-200">
-              <table className="w-full min-w-[34rem] text-sm">
-                <thead className="bg-stone-50"><tr><th className={th}>Grupo</th><th className={th}>Equiv.</th><th className={th}>1 equiv. (kcal · P · L · HC)</th><th className={th}>Subtotal (kcal · P · L · HC)</th></tr></thead>
-                <tbody className="divide-y divide-stone-200">
-                  {filas.map((f) => (
-                    <tr key={f.nombre}>
-                      <td className={td}>{f.nombre}</td>
-                      <td className={td}>{f.equivalentes}</td>
-                      <td className={`${td} ${mono}`}>{f.kcal} · {f.p} · {f.l} · {f.hc}</td>
-                      <td className={`${td} ${mono}`}>{f.kcal * f.equivalentes} · {f.p * f.equivalentes} · {f.l * f.equivalentes} · {f.hc * f.equivalentes}</td>
-                    </tr>
-                  ))}
-                  <tr className="bg-emerald-50 font-semibold">
-                    <td className={td}>Total del plan</td><td className={td}>{tot.eq}</td><td className={td}></td>
-                    <td className={`${td} ${mono}`}>{tot.kcal} · {tot.p} · {tot.l} · {tot.hc}</td>
-                  </tr>
-                  <tr>
-                    <td className={td} colSpan={3}>Meta del paciente</td>
-                    <td className={`${td} ${mono}`}>{meta.kcal} · {g.p} · {g.g} · {g.c}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-2 text-xs text-stone-500">P = proteínas (g), L = lípidos (g), HC = hidratos de carbono (g). Diferencia del plan contra la meta: {tot.kcal - meta.kcal >= 0 ? "+" : ""}{tot.kcal - meta.kcal} kcal ({Math.round(((tot.kcal - meta.kcal) / meta.kcal) * 1000) / 10} %).</p>
-          </section>
-
-          <section>
-            <h3 className="mb-2 font-semibold">4. Reparto en las comidas</h3>
-            <p className="mb-2 text-sm text-stone-500">Cada grupo se reparte entre las 5 comidas con pesos fijos (por ejemplo, las verduras van sobre todo en la comida y la cena; las frutas, en el desayuno y las colaciones).</p>
-            <ul className="space-y-1.5 text-sm">
-              {smae.comidas.map((c) => (
-                <li key={c.momento} className={caja}>
-                  <span className="font-semibold">{c.momento}:</span>{" "}
-                  {c.huecos.length ? c.huecos.map((h) => `${h.subgrupoNombre} × ${h.equivalentes}`).join(" · ") : "sin equivalentes"}
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section>
-            <h3 className="mb-2 font-semibold">5. Qué eligió la IA y cómo se calcula cada alimento</h3>
-            <p className="mb-2 text-sm text-stone-500">Para cada hueco, la IA elige un alimento del subgrupo. La porción es la del SMAE para 1 equivalente multiplicada por los equivalentes del hueco, y las kcal y macros son las reales del alimento según el libro. Cada día se ofrecen alimentos distintos.</p>
-            <div className="space-y-2">
-              {Object.entries(smae.dias).map(([dia, comidas]) => (
-                <details key={dia} className="rounded-xl border border-stone-200 p-3">
-                  <summary className="cursor-pointer text-sm font-semibold">{dia}</summary>
-                  <div className="mt-2 space-y-3 overflow-x-auto">
-                    {Object.entries(comidas).map(([momento, items]) => (
-                      <div key={momento}>
-                        <p className="text-xs font-semibold text-emerald-700">{momento}</p>
-                        <table className="mt-1 w-full min-w-[34rem] text-xs">
-                          <tbody className="divide-y divide-stone-100">
-                            {items.map((it, i) => (
-                              <tr key={i}>
-                                <td className="py-1 pr-2">{it.alimento}</td>
-                                <td className="py-1 pr-2 text-stone-500">{it.subgrupoNombre} × {it.equivalentes}</td>
-                                <td className="py-1 pr-2">{it.porcion}</td>
-                                <td className={`py-1 ${mono}`}>{it.kcal} kcal · P {it.prot} · L {it.lip} · HC {it.hc}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              ))}
-            </div>
-          </section>
-        </>
-      )}
-
       {dieta.totales && (
         <section>
-          <h3 className="mb-2 font-semibold">{smae ? "6" : "3"}. Verificación contra la meta</h3>
+          <h3 className="mb-2 font-semibold">3. Verificación contra la meta</h3>
           <p className="mb-2 text-sm text-stone-500">Se suman los alimentos elegidos de cada día y se compara con la meta de {meta.kcal} kcal. Los % de macros se calculan así: P y HC = gramos × 4 ÷ kcal; L = gramos × 9 ÷ kcal. Meta: P {meta.macros.p} % · HC {meta.macros.c} % · L {meta.macros.g} %.</p>
           <div className="overflow-x-auto rounded-xl border border-stone-200">
             <table className="w-full min-w-[34rem] text-sm">
@@ -987,11 +929,11 @@ function ProcesoDieta({ dieta, desglose, actividad, objetivo }: { dieta: DietaGe
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-xs text-stone-500">En rojo: el día se aleja más de 5 % de la meta. Los totales no se recalculan si cambias porciones.</p>
+          <p className="mt-2 text-xs text-stone-500">En rojo: el día se aleja más de 5 % de la meta. Los totales se recalculan con los ingredientes que cambies.</p>
         </section>
       )}
 
-      <p className="text-xs text-stone-500">Son estimaciones generales basadas en el SMAE; no sustituyen el criterio clínico del nutriólogo.</p>
+      <p className="text-xs text-stone-500">Son estimaciones generales; no sustituyen el criterio clínico del nutriólogo.</p>
     </div>
   );
 }

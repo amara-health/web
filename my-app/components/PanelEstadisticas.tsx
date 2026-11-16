@@ -110,10 +110,8 @@ export default function PanelEstadisticas() {
           </section>
 
           <h2 className="text-lg font-semibold">Dietas</h2>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2">
             <Barras titulo="Objetivo" datos={e.dietas.objetivos} vacio="Se registra en las dietas nuevas." />
-            <Barras titulo="Tiempos de comida" datos={e.dietas.tiempos} vacio="Se registra en las dietas nuevas." />
-            <Barras titulo="Colaciones" datos={e.dietas.colaciones} vacio="Se registra en las dietas nuevas." />
           </div>
         </>
       )}

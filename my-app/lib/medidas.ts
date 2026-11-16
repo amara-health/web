@@ -73,3 +73,11 @@ export function resumenMedidas(m: MedidasDeCita): string {
   const n = (v: number | null) => (v == null ? null : Number(v).toLocaleString("es-MX", { maximumFractionDigits: 1 }));
   return [m.peso != null && `Peso ${n(m.peso)} kg`, m.imc != null && `IMC ${n(m.imc)}`, m.grasa_pct != null && `Grasa ${n(m.grasa_pct)} %`].filter(Boolean).join(" · ");
 }
+
+// IMC = peso (kg) / talla (m)², con un decimal. Devuelve null si faltan datos o la talla no parece estar en centímetros (50 a 250).
+export function calcularImc(peso: unknown, talla: unknown): string | null {
+  const p = Number(peso);
+  const t = Number(talla);
+  if (!(p > 0) || !(t >= 50 && t <= 250)) return null;
+  return (p / ((t / 100) * (t / 100))).toFixed(1);
+}

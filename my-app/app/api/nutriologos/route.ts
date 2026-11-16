@@ -7,12 +7,15 @@ import { exigirSuper, leerNutriologo } from "@/lib/super";
 export async function GET() {
   if (!(await exigirSuper())) return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   const admin = createAdminClient();
-  const { data: nutris, error } = await admin.from("perfiles").select("id, nombre, apellido, celular, correo, created_at").eq("rol", "nutriologo").order("created_at", { ascending: false });
+  const { data: nutris, error } = await admin.from("perfiles").select("id, nombre, apellido, celular, correo, escuela, created_at").eq("rol", "nutriologo").order("created_at", { ascending: false });
   if (error) return NextResponse.json({ error: "No se pudo cargar la lista." }, { status: 500 });
   const { data: clientes } = await admin.from("clientes").select("nutriologo_id");
   const conteo = new Map<string, number>();
   clientes?.forEach((c) => conteo.set(c.nutriologo_id, (conteo.get(c.nutriologo_id) ?? 0) + 1));
-  return NextResponse.json({ nutriologos: (nutris ?? []).map((n) => ({ ...n, pacientes: conteo.get(n.id) ?? 0 })) });
+  const { data: docs } = await admin.from("nutriologo_documentos").select("nutriologo_id");
+  const nDocs = new Map<string, number>();
+  docs?.forEach((d) => nDocs.set(d.nutriologo_id, (nDocs.get(d.nutriologo_id) ?? 0) + 1));
+  return NextResponse.json({ nutriologos: (nutris ?? []).map((n) => ({ ...n, pacientes: conteo.get(n.id) ?? 0, documentos: nDocs.get(n.id) ?? 0 })) });
 }
 
 export async function POST(req: Request) {
@@ -31,7 +34,7 @@ export async function POST(req: Request) {
     email: v.datos.correo,
     password: contrasena,
     email_confirm: true,
-    user_metadata: { rol: "nutriologo", nombre: v.datos.nombre, apellido: v.datos.apellido, celular: v.datos.celular },
+    user_metadata: { rol: "nutriologo", nombre: v.datos.nombre, apellido: v.datos.apellido, celular: v.datos.celular, escuela: v.datos.escuela },
   });
   if (error) {
     const yaExiste = /registered|already|exists/i.test(error.message);

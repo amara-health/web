@@ -3,7 +3,7 @@ import { DIAS_DIETA, MEDIDAS_TXT, lineaItem, type ComidaDieta } from "@/lib/diet
 
 // Genera y descarga el PDF de la dieta en el navegador (hoja horizontal, un cuadro por tiempo de comida).
 // Las librerías se cargan solo al descargar, para no hacer más pesada la página.
-export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, info: { cliente: string; fecha: string; meta?: { kcal: number; macros: { p: number; c: number; g: number } } }) {
+export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, info: { cliente: string; fecha: string; recomendaciones?: string[]; meta?: { kcal: number; macros: { p: number; c: number; g: number } } }) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
   const W = doc.internal.pageSize.getWidth();
@@ -58,7 +58,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     const textoItems = (c?: ComidaDieta) => {
       if (!c) return "";
       if (!c.grupos?.length) return c.detalle ?? ""; // dietas guardadas antes de este formato
-      return c.grupos.flatMap((g) => [...(g.titulo ? [`${g.titulo}:`] : []), ...g.items.map((it) => `- ${lineaItem(it)}`)]).join("\n");
+      return c.grupos.flatMap((g) => [...(g.titulo ? [`${g.titulo}:`] : []), ...g.items.map((it) => `- ${lineaItem(it)}${it.nutr ? ` (${Math.round(it.nutr.kcal)} kcal)` : ""}`)]).join("\n");
     };
 
     const body = [
@@ -109,6 +109,32 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
   doc.text("Medidas:", M, y);
   doc.setFont("helvetica", "normal");
   doc.text(MEDIDAS_TXT, M + 38, y);
+
+  // Recomendaciones para el paciente: en azul, para distinguirlas del menú (verde), después de la dieta.
+  const recomendaciones = (info.recomendaciones ?? []).filter((t) => t.trim());
+  if (recomendaciones.length) {
+    const AZUL: [number, number, number] = [29, 78, 216];
+    const AZUL_OSCURO: [number, number, number] = [30, 58, 138];
+    const AZUL_CLARO: [number, number, number] = [239, 246, 255];
+    const LINEA: [number, number, number] = [191, 219, 254];
+    let inicio = y + 16;
+    if (inicio > H - 80) {
+      doc.addPage();
+      encabezado(doc.getNumberOfPages());
+      inicio = TOPE + 8;
+    }
+    autoTable(doc, {
+      startY: inicio,
+      margin: { top: TOPE, left: M, right: M, bottom: 36 },
+      tableWidth: ancho,
+      theme: "plain",
+      head: [[{ content: "Recomendaciones para ti", styles: { halign: "left", fontStyle: "bold", fontSize: 10, fillColor: AZUL, textColor: [255, 255, 255], cellPadding: { top: 5, right: 8, bottom: 5, left: 8 } } }]],
+      body: recomendaciones.map((t, i) => [{ content: `${i + 1}. ${t}`, styles: { fillColor: AZUL_CLARO, textColor: AZUL_OSCURO } }]),
+      styles: { font: "helvetica", fontSize: 9, cellPadding: { top: 4, right: 8, bottom: 4, left: 8 }, valign: "top", overflow: "linebreak", lineColor: LINEA, lineWidth: { top: 0, right: 0.4, bottom: 0.4, left: 0.4 } },
+      rowPageBreak: "avoid",
+      didDrawPage: (d) => encabezado(d.pageNumber),
+    });
+  }
 
   const archivo = `Dieta ${info.cliente} ${info.fecha}`.replace(/[^\p{L}\p{N} _.-]/gu, "").trim().replace(/\s+/g, " ");
   doc.save(`${archivo}.pdf`);
