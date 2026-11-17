@@ -1,6 +1,6 @@
 // Estadísticas agregadas para el supernutriólogo. Todo son conteos y promedios: nunca nombres, teléfonos ni correos de pacientes.
 // Privacidad: un grupo con menos de MINIMO personas no se muestra (n = null), porque con pocos casos alguien podría identificarse.
-export const MINIMO = 5;
+export const MINIMO = 1;
 
 export type Barra = { etiqueta: string; n: number | null }; // n = null: grupo con menos de MINIMO casos
 export type Estadisticas = {
