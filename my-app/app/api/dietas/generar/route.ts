@@ -242,7 +242,7 @@ ${alimentacion === "vegana" ? "- DIETA VEGANA: todo debe ser de origen vegetal; 
     }
     if (terminosProhibidos.length) {
       const hallazgos = revisarAlergias({ x: comidasDe(p) }, terminosProhibidos);
-      if (hallazgos.length) graves.push(`Incluiste alimentos prohibidos por alergia o intolerancia del paciente: ${[...new Set(hallazgos.map((h) => h.alimento))].join(", ")}. Quítalos y no uses derivados.`);
+      if (hallazgos.length) graves.push(`Incluiste alimentos prohibidos por alergia o intolerancia del paciente: ${[...new Set(hallazgos.map((h) => h.alimento))].join(", ")}. Quítalos y no uses derivados (nada con ${terminosProhibidos.map((t) => t.termino).join(", ")}).`);
     }
     const total = totalesDia(p).kcal;
     const desvio = (total - kcalDia) / kcalDia;
@@ -268,7 +268,7 @@ ${alimentacion === "vegana" ? "- DIETA VEGANA: todo debe ser de origen vegetal; 
   }
 
   async function generarDia(dia: string, indice: number): Promise<ResultadoDia> {
-    const modelos: string[] = MODELO_RESPALDO === MODELO ? [MODELO, MODELO] : [MODELO, MODELO_RESPALDO];
+    const modelos: string[] = MODELO_RESPALDO === MODELO ? [MODELO, MODELO, MODELO] : [MODELO, MODELO, MODELO_RESPALDO];
     const inicial: Mensaje = {
       role: "user",
       content: `Día: ${dia}.\nDatos del paciente (JSON):\n${JSON.stringify(perfilClinico)}\n\nCalorías objetivo por tiempo de comida:\n${kcalPorTiempo.map((x) => `- ${x.t}: ${x.kcal} kcal`).join("\n")}\nMeta del día: ${kcal} kcal; proteínas ${Math.round(gramos.p)} g, carbohidratos ${Math.round(gramos.c)} g, grasas ${Math.round(gramos.g)} g.`,
