@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { nutrimentosValidos, type Nutrimentos } from "@/lib/dieta";
+import { claveIA, llamarIA, modeloIA } from "@/lib/ia";
 
 // Estima lo que aporta cada ingrediente (porción incluida) cuando el nutriólogo lo cambia en el formulario.
 // Es una estimación de la IA (valores típicos de alimentos mexicanos), no un análisis de laboratorio.
 export const maxDuration = 60;
-const MODELO = process.env.ANTHROPIC_MODEL || "claude-haiku-5-5";
+const MODELO = modeloIA();
 const responder = (o: unknown, status = 200) => NextResponse.json(o, { status });
 const texto = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -15,8 +16,7 @@ export async function POST(req: Request) {
   if (!user) return responder({ error: "No autorizado" }, 401);
   const { data: perfil } = await supabase.from("perfiles").select("rol").eq("id", user.id).maybeSingle();
   if (perfil?.rol !== "nutriologo") return responder({ error: "No autorizado" }, 403);
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return responder({ error: "El servicio de dietas no está configurado." }, 500);
+  if (!claveIA() || !MODELO) return responder({ error: "El servicio de dietas no está configurado." }, 500);
 
   const cuerpo = (await req.json().catch(() => ({}))) as { items?: unknown };
   const lista = Array.isArray(cuerpo.items) ? cuerpo.items.slice(0, 30) : [];
@@ -31,12 +31,7 @@ Responde SOLO un JSON, sin texto extra: {"resultados":[{"i":0,"kcal":0,"proteina
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 45_000);
   try {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: MODELO, max_tokens: 2000, thinking: { type: "disabled" }, system: sistema, messages: [{ role: "user", content: entrada }] }),
-      signal: ctrl.signal,
-    });
+    const r = await llamarIA({ modelo: MODELO, mensajes: [{ role: "user", content: entrada }], sistema, maxTokens: 2000, signal: ctrl.signal });
     if (!r.ok) return responder({ error: "No se pudo calcular el aporte nutrimental." }, 502);
     const data = (await r.json()) as { content?: { type: string; text?: string }[] };
     const bruto = (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
