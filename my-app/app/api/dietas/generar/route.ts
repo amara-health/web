@@ -157,7 +157,7 @@ Qué debes hacer:
 2) Lista los alimentos del platillo con una porción concreta en gramos o medidas caseras (por ejemplo "2 piezas (100 g)", "1/2 taza", "2 cucharadas") y estima lo que aporta esa porción: kcal, proteínas, carbohidratos y grasas (g).
 3) Las colaciones son botanas sencillas que de verdad se combinan (fruta con avena, yogur con fruta, pan con aguacate); sin nombre.
 Reglas:
-- Responde SOLO con JSON: {"comidas":[{"nombre":"Huevos a la mexicana con frijoles","alimentos":[{"alimento":"Huevo entero","porcion":"2 piezas (100 g)","kcal":143,"proteinas":12.6,"carbohidratos":0.7,"grasas":9.5}]}, ... ${TIEMPOS.length} ${TIEMPOS.length === 1 ? "comida" : "comidas"} en este orden: ${TIEMPOS.join(" | ")}]}.
+- Responde SOLO con JSON válido (todas las claves y textos entre comillas dobles, sin texto extra): {"comidas":[{"momento":"<momento>","nombre":"<platillo o null>","alimentos":[{"alimento":"Huevo entero","porcion":"2 piezas (100 g)","kcal":143,"proteinas":12.6,"carbohidratos":0.7,"grasas":9.5}]}, ...]}. Debe haber EXACTAMENTE ${TIEMPOS.length} ${TIEMPOS.length === 1 ? "objeto en \"comidas\"" : "objetos en \"comidas\""}, uno por momento y en este orden: ${TIEMPOS.map((t) => `"${t}"`).join(" | ")}. Ninguno puede quedar sin alimentos.
 - "nombre" solo en Desayuno, Comida y Cena; en las colaciones, null. El nombre solo puede mencionar ingredientes que están en esa comida.
 - Cada comida lleva de 2 a 6 alimentos; usa nombres genéricos y claros ("Tortilla de maíz", "Frijol de la olla", "Pechuga de pollo a la plancha"). Los aceites, la sal y las especias van solo si aportan algo relevante; la sal "al gusto" no se lista.
 - Cada tiempo debe acercarse a sus calorías objetivo y el día completo a la meta diaria (±5 %), con proteínas, carbohidratos y grasas cercanos a la meta en gramos. Haz la suma tú mismo antes de responder.
@@ -195,21 +195,32 @@ ${alimentacion === "vegana" ? "- DIETA VEGANA: todo debe ser de origen vegetal; 
     }
     return "";
   };
-  const leerDia = (bruto: string): Propuesta | null => {
-    try {
-      const o = JSON.parse(primerJson(bruto)) as { comidas?: { nombre?: unknown; alimentos?: unknown }[] };
-      if (!Array.isArray(o.comidas) || o.comidas.length < TIEMPOS.length) return null;
-      const propuesta = TIEMPOS.map((_, i) => {
-        const lista = Array.isArray(o.comidas![i]?.alimentos) ? (o.comidas![i].alimentos as Record<string, unknown>[]) : [];
-        const items = lista
-          .map((a) => ({ alimento: textoFlex(a?.alimento, 80), porcion: textoFlex(a?.porcion, 60), kcal: cant(a?.kcal, 3000), p: cant(a?.proteinas, 300), hc: cant(a?.carbohidratos, 500), l: cant(a?.grasas, 300) }))
-          .filter((a) => a.alimento && a.porcion);
-        return { nombre: MOMENTOS_CON_PLATILLO.includes(TIEMPOS[i]) ? texto(o.comidas![i]?.nombre, 80) || null : null, items };
-      });
-      return propuesta.every((c) => c.items.length > 0) ? propuesta : null;
-    } catch {
-      return null;
+  const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  // Arregla fallos típicos del JSON de la IA (claves sin comillas, comas sobrantes) solo si el JSON original no se puede leer.
+  const repararJson = (t: string) => t.replace(/([{,]\s*)([A-Za-z_]+)\s*:/g, '$1"$2":').replace(/,\s*([}\]])/g, "$1");
+  // Lee el día. Si algo falta devuelve el motivo concreto, que se le dice a la IA para que corrija.
+  const leerDia = (bruto: string): { p: Propuesta | null; error: string } => {
+    const crudo = primerJson(bruto);
+    if (!crudo) return { p: null, error: "La respuesta no contiene un JSON completo (quizá se cortó)." };
+    let o: { comidas?: { momento?: unknown; nombre?: unknown; alimentos?: unknown }[] };
+    try { o = JSON.parse(crudo); } catch {
+      try { o = JSON.parse(repararJson(crudo)); } catch { return { p: null, error: "El JSON no es válido (revisa comillas y comas)." }; }
     }
+    if (!Array.isArray(o.comidas)) return { p: null, error: 'Falta la lista "comidas".' };
+    const comidas = o.comidas.filter((x) => x && typeof x === "object");
+    const clave = TIEMPOS.map(sinAcentos);
+    const porMomento = comidas.every((x) => typeof x.momento === "string" && clave.includes(sinAcentos(x.momento as string)));
+    const faltan: string[] = [];
+    const propuesta = TIEMPOS.map((t, i) => {
+      const comida = porMomento ? comidas.find((x) => sinAcentos(x.momento as string) === clave[i]) : comidas[i];
+      const lista = Array.isArray(comida?.alimentos) ? (comida!.alimentos as Record<string, unknown>[]) : [];
+      const items = lista
+        .map((a) => ({ alimento: textoFlex(a?.alimento, 80), porcion: textoFlex(a?.porcion, 60), kcal: cant(a?.kcal, 3000), p: cant(a?.proteinas, 300), hc: cant(a?.carbohidratos, 500), l: cant(a?.grasas, 300) }))
+        .filter((a) => a.alimento && a.porcion);
+      if (!items.length) faltan.push(t);
+      return { nombre: MOMENTOS_CON_PLATILLO.includes(t) ? texto(comida?.nombre, 80) || null : null, items };
+    });
+    return faltan.length ? { p: null, error: `Faltan alimentos en: ${faltan.join(", ")}. Debe haber exactamente ${TIEMPOS.length} comidas, una por cada uno de estos momentos: ${TIEMPOS.join(" | ")}.` } : { p: propuesta, error: "" };
   };
 
   const comidasDe = (p: Propuesta): ComidaDieta[] =>
@@ -274,11 +285,13 @@ ${alimentacion === "vegana" ? "- DIETA VEGANA: todo debe ser de origen vegetal; 
         await new Promise((x) => setTimeout(x, r.status === 429 ? 8000 : 2500));
         continue;
       }
-      const p = leerDia(r.bruto);
+      const lectura = leerDia(r.bruto);
+      const p = lectura.p;
       if (!p) {
-        console.error(`Respuesta no válida para ${dia} (${modelos[intento]}, parada: ${r.parada}, ${r.bruto.length} caracteres). Inicio: ${r.bruto.slice(0, 200)} … Final: ${r.bruto.slice(-150)}`);
-        ultimoMotivo = r.parada === "max_tokens" ? "la respuesta de la IA se cortó por ser demasiado larga" : r.bruto.trim() ? "la respuesta de la IA no tenía el formato esperado" : "la IA devolvió una respuesta vacía";
-        mensajes = [inicial];
+        console.error(`Respuesta no válida para ${dia} (${modelos[intento]}, parada: ${r.parada}, ${r.bruto.length} caracteres). Motivo: ${lectura.error} Inicio: ${r.bruto.slice(0, 200)} … Final: ${r.bruto.slice(-150)}`);
+        ultimoMotivo = r.parada === "max_tokens" ? "la respuesta de la IA se cortó por ser demasiado larga" : r.bruto.trim() ? lectura.error : "la IA devolvió una respuesta vacía";
+        // Se le dice a la IA exactamente qué falló para que corrija en lugar de repetir el mismo error.
+        mensajes = r.bruto.trim() ? [inicial, { role: "assistant", content: r.bruto }, { role: "user", content: `Tu respuesta no se pudo usar: ${lectura.error} Responde de nuevo SOLO con el JSON completo del día de ${dia}.` }] : [inicial];
         continue;
       }
       const rev = revisar(p);
