@@ -27,7 +27,7 @@ export async function llamarIA(o: { modelo: string; mensajes: MensajeIA[]; siste
     return fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": llave ?? "", "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: o.modelo, max_tokens: o.maxTokens, ...(o.pensar ? {} : { thinking: { type: "disabled" } }), system: o.sistema, messages: o.mensajes }),
+      body: JSON.stringify({ model: o.modelo, max_tokens: o.pensar ? Math.max(o.maxTokens, 16000) : o.maxTokens, ...(o.pensar ? {} : { thinking: { type: "disabled" } }), system: o.sistema, messages: o.mensajes }),
       signal: o.signal,
     });
   }
