@@ -142,10 +142,10 @@ export default function HomeNutri() {
       .from("citas")
       .update({ estado: "cancelada", motivo_cancelacion: motivo.slice(0, 300), cancelada_en: new Date().toISOString() })
       .eq("id", citaCancelar.id)
-      .eq("estado", "programada")
+      .in("estado", ["programada", "en_proceso"])
       .select("id");
     setCancelando(false);
-    if (err || !data?.length) return setErrorCancel("No se pudo cancelar la cita. Solo se cancelan las programadas y sin pago registrado.");
+    if (err || !data?.length) return setErrorCancel("No se pudo cancelar la cita. Solo se cancelan las citas programadas o en proceso y sin pago registrado.");
     setCitas((cs) => cs.map((x) => (x.id === citaCancelar.id ? { ...x, estado: "cancelada", motivoCancelacion: motivo.slice(0, 300) } : x)));
     setCitaCancelar(null);
   }
@@ -357,7 +357,7 @@ export default function HomeNutri() {
                             {c.pagado && c.monto != null ? `Pagado · ${dinero(c.monto)}` : "Registrar pago"}
                           </button>
                         )}
-                        {c.estado === "programada" && !c.pagado && (
+                        {(c.estado === "programada" || c.estado === "en_proceso") && !c.pagado && (
                           <button
                             onClick={() => { setErrorCancel(""); setMotivoCancel(""); setCitaCancelar(c); }}
                             className="cursor-pointer rounded-full border border-red-500/40 px-3 py-1 text-xs font-semibold text-red-500 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
@@ -451,7 +451,7 @@ export default function HomeNutri() {
                           {c.pagado && c.monto != null ? `Pagado · ${dinero(c.monto)}` : "Registrar pago"}
                         </button>
                       )}
-                      {c.estado === "programada" && !c.pagado && (
+                      {(c.estado === "programada" || c.estado === "en_proceso") && !c.pagado && (
                         <button
                           onClick={() => { setErrorCancel(""); setMotivoCancel(""); setCitaCancelar(c); }}
                           className="rounded-full border border-red-500/40 px-3 py-1 text-xs font-semibold text-red-500 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
@@ -489,7 +489,7 @@ export default function HomeNutri() {
                 placeholder="Por ejemplo: el paciente avisó que no puede asistir"
                 className="w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
               />
-              <p className="mt-1 text-xs text-stone-500">Queda guardado en el historial de citas del paciente. El horario se libera para otra cita.</p>
+              <p className="mt-1 text-xs text-stone-500">Queda guardado en el historial de citas del paciente y el horario se libera. Lo que ya capturaste en la cita (medidas, dieta) se conserva.</p>
             </div>
             {errorCancel && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{errorCancel}</p>}
             <div className="flex gap-2">
