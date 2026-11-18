@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generarContrasena } from "@/lib/contrasena";
 import { exigirSuper, leerNutriologo } from "@/lib/super";
+import { registrarBitacora } from "@/lib/bitacora";
 
 // Gestión de nutriólogos: solo el supernutriólogo. Cada ruta comprueba su rol en el servidor.
 export async function GET() {
@@ -19,7 +20,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  if (!(await exigirSuper())) return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  const superId = await exigirSuper();
+  if (!superId) return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   const d = await req.json().catch(() => null);
   if (!d || typeof d !== "object") return NextResponse.json({ error: "Datos no válidos." }, { status: 400 });
   const v = leerNutriologo(d);
@@ -30,7 +32,7 @@ export async function POST(req: Request) {
   const contrasena = escrita || generarContrasena();
 
   // El trigger crear_perfil toma estos datos y crea el perfil con rol nutriólogo.
-  const { error } = await createAdminClient().auth.admin.createUser({
+  const { data: creado, error } = await createAdminClient().auth.admin.createUser({
     email: v.datos.correo,
     password: contrasena,
     email_confirm: true,
@@ -40,6 +42,7 @@ export async function POST(req: Request) {
     const yaExiste = /registered|already|exists/i.test(error.message);
     return NextResponse.json({ error: yaExiste ? "Ese correo ya está registrado." : "No se pudo crear al nutriólogo. Inténtalo de nuevo." }, { status: yaExiste ? 409 : 500 });
   }
+  await registrarBitacora(superId, { nutriologoId: creado?.user?.id, entidad: "nutriologo", entidadId: creado?.user?.id, accion: "Dio de alta a un nutriólogo", detalle: { contrasena: escrita ? "definida por el supernutriólogo" : "generada por el sistema" } });
   // La contraseña solo se devuelve si la generó el sistema, y se muestra una sola vez.
   return NextResponse.json({ ok: true, contrasena: escrita ? undefined : contrasena });
 }

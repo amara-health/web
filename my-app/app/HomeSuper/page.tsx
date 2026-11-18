@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import Ventana from "@/components/Ventana";
 import PanelEstadisticas from "@/components/PanelEstadisticas";
 import DocumentosNutriologo from "@/components/DocumentosNutriologo";
+import Bitacora from "@/components/Bitacora";
 
 type Nutriologo = { id: string; nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; escuela?: string | null; documentos?: number; pacientes: number };
 
@@ -46,7 +47,7 @@ export default function HomeSuper() {
   const [credencial, setCredencial] = useState<{ correo: string; contrasena: string } | null>(null);
   const [miClave, setMiClave] = useState(false);
   const [aviso, setAviso] = useState("");
-  const [vista, setVista] = useState<"nutriologos" | "estadisticas">("nutriologos");
+  const [vista, setVista] = useState<"nutriologos" | "estadisticas" | "bitacora">("nutriologos");
 
   const cargar = useCallback(async () => {
     const r = await llamar("/api/nutriologos", "GET");
@@ -120,7 +121,7 @@ export default function HomeSuper() {
       </header>
 
       <nav aria-label="Secciones" className="mx-auto flex max-w-4xl gap-2 px-5 pb-4">
-        {([["nutriologos", "Nutriólogos"], ["estadisticas", "Estadísticas"]] as const).map(([k, t]) => (
+        {([["nutriologos", "Nutriólogos"], ["estadisticas", "Estadísticas"], ["bitacora", "Bitácora"]] as const).map(([k, t]) => (
           <button key={k} onClick={() => setVista(k)} aria-current={vista === k ? "page" : undefined} className={`rounded-xl px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 ${vista === k ? "bg-emerald-700 text-white" : "border border-stone-200 bg-white hover:border-emerald-700 hover:text-emerald-700"}`}>{t}</button>
         ))}
       </nav>
@@ -129,6 +130,13 @@ export default function HomeSuper() {
         <main className="mx-auto max-w-4xl px-5 pb-16">
           <h1 className="mb-4 text-2xl font-semibold">Estadísticas generales</h1>
           <PanelEstadisticas />
+        </main>
+      )}
+
+      {vista === "bitacora" && (
+        <main className="mx-auto max-w-4xl px-5 pb-16">
+          <h1 className="mb-4 text-2xl font-semibold">Bitácora de acciones</h1>
+          <Bitacora nutriologos={lista} />
         </main>
       )}
 
