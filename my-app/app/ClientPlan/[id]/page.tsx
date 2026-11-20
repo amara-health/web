@@ -16,7 +16,7 @@ import { BloqueSalud } from "@/components/CamposSalud";
 import { seccionesDe, type Ficha } from "@/lib/ficha";
 import { PdfAnalisis } from "@/components/PdfAnalisis";
 import { EstrellasLectura } from "@/components/Estrellas";
-import { descargarDietaPdf } from "@/lib/dietaPdf";
+import { descargarDietaPdf, precargarPdf } from "@/lib/dietaPdf";
 import { cargarFirma, progresoPdf } from "@/lib/firma";
 
 type Modal = null | "info" | "historia" | "cita" | "progreso";
@@ -120,6 +120,7 @@ function ClientPlanContenido() {
     setCargando(false);
   }, [supabase, id]);
 
+  useEffect(() => { precargarPdf(); }, []);
   useEffect(() => {
     cargar();
   }, [cargar]);

@@ -2,6 +2,11 @@ import type { UserOptions } from "jspdf-autotable";
 import { DIAS_DIETA, MEDIDAS_TXT, lineaItem, type ComidaDieta } from "@/lib/dieta";
 import type { MetricaPdf } from "@/lib/medidas";
 
+// Descarga las librerías del PDF en segundo plano (al abrir la pantalla) para que el clic en "Descargar PDF" no espere.
+export function precargarPdf() {
+  void Promise.all([import("jspdf"), import("jspdf-autotable")]).catch(() => {});
+}
+
 // Genera y descarga el PDF de la dieta en el navegador (hoja horizontal, un cuadro por tiempo de comida).
 // Las librerías se cargan solo al descargar, para no hacer más pesada la página.
 export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, info: {

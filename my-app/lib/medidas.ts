@@ -58,7 +58,8 @@ export function construirMetricas(inicio?: Medidas | null, actual?: Medidas | nu
   const base = actual ?? inicio;
   return RESUMEN.flatMap(([k, n, u, mejor]) => {
     const i = inicio[k];
-    const a = base[k];
+    // Si en la medición actual no se capturó esta medida, se conserva el valor de inicio (cambio = 0) en lugar de ocultarla.
+    const a = base[k] ?? i;
     if (i == null || a == null || Number(i) === 0) return [];
     return [{ n, u, ini: Number(i), act: Number(a), mejor }];
   });

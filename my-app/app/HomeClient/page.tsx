@@ -10,7 +10,7 @@ import { CalificarCita, EstrellasLectura } from "@/components/Estrellas";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, type Medidas } from "@/lib/medidas";
 import { lineaItem, limpiarRecomendaciones, sumarNutrimentos, textoNutr, type ComidaDieta, type GrupoDieta } from "@/lib/dieta";
-import { descargarDietaPdf } from "@/lib/dietaPdf";
+import { descargarDietaPdf, precargarPdf } from "@/lib/dietaPdf";
 import { cargarFirma, progresoPdf } from "@/lib/firma";
 
 const FRASES = [
@@ -148,6 +148,7 @@ export default function HomeClient() {
     router.refresh();
   }
 
+  useEffect(() => { precargarPdf(); }, []);
   useEffect(() => {
     setFrase(FRASES[Math.floor(Math.random() * FRASES.length)]);
     setHoy(DIAS[(new Date().getDay() + 6) % 7]);

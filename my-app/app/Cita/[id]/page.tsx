@@ -13,7 +13,7 @@ import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { estructuradosDe } from "@/lib/historia";
 import { ALCANCE_COMPLETO, DIAS_DIETA, MAX_COLACIONES, TIEMPOS_PRINCIPALES, detalleDe, type DietaGen, type TiempoPrincipal, limpiarRecomendaciones, sumarNutrimentos, textoNutr, type Nutrimentos } from "@/lib/dieta";
 import { revisarAlergias, type AlertaAlergia } from "@/lib/alergias";
-import { descargarDietaPdf } from "@/lib/dietaPdf";
+import { descargarDietaPdf, precargarPdf } from "@/lib/dietaPdf";
 import { cargarFirma, progresoPdf } from "@/lib/firma";
 import { ACTIVIDADES, KCAL_MAX, KCAL_MIN, MACROS_POR_OBJETIVO, OBJETIVOS, desglosarKcal, gramosDe, macrosValidos, type ActividadId, type ObjetivoId } from "@/lib/calorias";
 
@@ -137,6 +137,7 @@ function CitaContenido() {
     setCargando(false);
   }, [supabase, id]);
 
+  useEffect(() => { precargarPdf(); }, []);
   useEffect(() => {
     cargar();
   }, [cargar]);
