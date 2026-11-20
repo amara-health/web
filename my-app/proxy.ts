@@ -46,8 +46,10 @@ export async function proxy(request: NextRequest) {
     .maybeSingle();
 
   if (!perfil) {
+    // Una cuenta bloqueada no puede leer su perfil (lo impide la base de datos): se cierra la sesión y se le avisa.
+    const { data: bloqueada } = await supabase.rpc("cuenta_bloqueada");
     await supabase.auth.signOut();
-    return redirigir("/start");
+    return redirigir(bloqueada === true ? "/start?motivo=bloqueada" : "/start");
   }
 
   // Supernutriólogo: solo su panel de gestión de nutriólogos.

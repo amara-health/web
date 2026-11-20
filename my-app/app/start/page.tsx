@@ -12,13 +12,19 @@ async function iniciarSesion(rol: "cliente" | "nutriologo", correo: string, cont
   const supabase = createClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email: correo.trim().toLowerCase(), password: contrasena });
   if (error || !data.user) return null;
+  // La contraseña ya fue correcta, así que aquí sí se puede decir que la cuenta está bloqueada.
+  const { data: bloqueada } = await supabase.rpc("cuenta_bloqueada");
+  if (bloqueada === true) {
+    await supabase.auth.signOut();
+    return "bloqueada";
+  }
   const { data: perfil } = await supabase.from("perfiles").select("rol, debe_cambiar_contrasena").eq("id", data.user.id).maybeSingle();
   const permitido = rol === "nutriologo" ? perfil?.rol === "nutriologo" || perfil?.rol === "supernutriologo" : perfil?.rol === "cliente";
   if (!permitido) {
     await supabase.auth.signOut();
     return null;
   }
-  // Devuelve la ruta destino: un paciente con contraseña temporal va primero a crear la suya.
+  // Devuelve la ruta destino (o "bloqueada" si el supernutriólogo bloqueó la cuenta): un paciente con contraseña temporal va primero a crear la suya.
   if (perfil?.rol === "supernutriologo") return "/HomeSuper";
   if (rol === "cliente") return perfil?.debe_cambiar_contrasena ? "/cambiar-contrasena" : "/HomeClient";
   return "/HomeNutri";
@@ -63,6 +69,7 @@ export default function Start() {
   useEffect(() => {
     const motivo = new URLSearchParams(window.location.search).get("motivo");
     if (motivo === "vencida") setErrorCliente("Tu contraseña temporal venció. Pide una nueva a tu nutriólogo.");
+    if (motivo === "bloqueada") { setErrorNutri("Tu cuenta está bloqueada. Comunícate con el administrador."); setModalAbierto(true); }
     if (motivo === "restablecida") setExito("Tu contraseña se actualizó. Ya puedes iniciar sesión.");
   }, []);
 
@@ -82,7 +89,8 @@ export default function Start() {
     const destino = await iniciarSesion("cliente", String(f.get("correo")), String(f.get("contrasena")));
     setCargando(false);
     // Navegación completa: así el proxy lee las cookies de sesión recién creadas y no se reutiliza una redirección guardada en caché.
-    if (destino) window.location.assign(destino);
+    if (destino === "bloqueada") setErrorCliente("Tu cuenta está bloqueada. Comunícate con el administrador.");
+    else if (destino) window.location.assign(destino);
     else setErrorCliente("El correo o la contraseña no son correctos. Revisa los datos e inténtalo de nuevo.");
   }
 
@@ -94,7 +102,8 @@ export default function Start() {
     const destino = await iniciarSesion("nutriologo", String(f.get("correo")), String(f.get("contrasena")));
     setCargando(false);
     // Navegación completa: así el proxy lee las cookies de sesión recién creadas y no se reutiliza una redirección guardada en caché.
-    if (destino) window.location.assign(destino);
+    if (destino === "bloqueada") setErrorNutri("Tu cuenta está bloqueada. Comunícate con el administrador.");
+    else if (destino) window.location.assign(destino);
     else setErrorNutri("El correo o la contraseña no son correctos. Revisa los datos e inténtalo de nuevo.");
   }
 

@@ -7,7 +7,7 @@ import PanelEstadisticas from "@/components/PanelEstadisticas";
 import DocumentosNutriologo from "@/components/DocumentosNutriologo";
 import Bitacora from "@/components/Bitacora";
 
-type Nutriologo = { id: string; nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; escuela?: string | null; cedula?: string | null; carrera?: string | null; documentos?: number; pacientes: number };
+type Nutriologo = { id: string; nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; escuela?: string | null; cedula?: string | null; carrera?: string | null; bloqueado?: boolean; motivo_bloqueo?: string | null; documentos?: number; pacientes: number };
 
 const inputClase =
   "w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base text-stone-900 placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20";
@@ -42,6 +42,8 @@ export default function HomeSuper() {
   const [error, setError] = useState("");
   const [formulario, setFormulario] = useState<"nuevo" | Nutriologo | null>(null);
   const [eliminar, setEliminar] = useState<Nutriologo | null>(null);
+  const [bloqueo, setBloqueo] = useState<Nutriologo | null>(null);
+  const [motivoBloqueo, setMotivoBloqueo] = useState("");
   const [errorVentana, setErrorVentana] = useState("");
   const [trabajando, setTrabajando] = useState(false);
   const [credencial, setCredencial] = useState<{ correo: string; contrasena: string } | null>(null);
@@ -61,6 +63,19 @@ export default function HomeSuper() {
     const t = setTimeout(() => setAviso(""), 3500);
     return () => clearTimeout(t);
   }, [aviso]);
+
+  async function confirmarBloqueo() {
+    if (!bloqueo) return;
+    const bloquear = !bloqueo.bloqueado;
+    setTrabajando(true);
+    setErrorVentana("");
+    const r = await llamar(`/api/nutriologos/${bloqueo.id}`, "PATCH", { bloquear, motivo: motivoBloqueo });
+    setTrabajando(false);
+    if (!r.ok) return setErrorVentana(String(r.datos.error ?? "No se pudo guardar el cambio."));
+    setBloqueo(null);
+    setAviso(bloquear ? "Nutriólogo bloqueado." : "Nutriólogo desbloqueado.");
+    void cargar();
+  }
 
   async function salir() {
     await supabase.auth.signOut();
@@ -145,7 +160,7 @@ export default function HomeSuper() {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold">Nutriólogos</h1>
-            <p className="text-sm text-stone-500">Crea, edita y elimina las cuentas de los nutriólogos.</p>
+            <p className="text-sm text-stone-500">Crea, edita, bloquea y elimina las cuentas de los nutriólogos.</p>
           </div>
           <button onClick={() => { setErrorVentana(""); setFormulario("nuevo"); }} className={botonPrincipal}>+ Nuevo nutriólogo</button>
         </div>
@@ -160,12 +175,14 @@ export default function HomeSuper() {
             {lista.map((n) => (
               <li key={n.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
                 <div className="min-w-0">
-                  <p className="font-semibold">{nombre(n)}</p>
+                  <p className="font-semibold">{nombre(n)}{n.bloqueado && <span className="ml-2 rounded-full bg-red-50 px-2.5 py-0.5 align-middle text-xs font-semibold text-red-500">Bloqueado</span>}</p>
                   <p className="truncate text-sm text-stone-500">{n.correo} · {n.celular}</p>
                   <p className="text-sm text-stone-500">{n.escuela ? `${n.escuela} · ` : "Sin escuela registrada · "}{n.cedula ? `Cédula ${n.cedula} · ` : "Sin cédula · "}{n.documentos ?? 0} {n.documentos === 1 ? "documento" : "documentos"} · {n.pacientes} {n.pacientes === 1 ? "paciente" : "pacientes"}</p>
+                  {n.bloqueado && n.motivo_bloqueo && <p className="text-sm text-red-500">Motivo del bloqueo: {n.motivo_bloqueo}</p>}
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => { setErrorVentana(""); setFormulario(n); }} className={botonSecundario}>Editar</button>
+                  <button onClick={() => { setErrorVentana(""); setMotivoBloqueo(""); setBloqueo(n); }} className={botonSecundario}>{n.bloqueado ? "Desbloquear" : "Bloquear"}</button>
                   <button onClick={() => { setErrorVentana(""); setEliminar(n); }} className="rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-500 transition hover:border-red-500 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500">Eliminar</button>
                 </div>
               </li>
@@ -203,6 +220,25 @@ export default function HomeSuper() {
               {editando && <button type="button" disabled={trabajando} onClick={() => restablecer(editando)} className={botonSecundario}>Restablecer contraseña</button>}
             </div>
           </form>
+        </Ventana>
+      )}
+
+      {bloqueo && (
+        <Ventana titulo={bloqueo.bloqueado ? "Desbloquear nutriólogo" : "Bloquear nutriólogo"} onClose={() => setBloqueo(null)}>
+          {bloqueo.bloqueado ? (
+            <p className="text-sm">¿Desbloquear a <strong>{nombre(bloqueo)}</strong> ({bloqueo.correo})? Podrá volver a entrar y trabajar con sus pacientes.</p>
+          ) : (
+            <>
+              <p className="text-sm">¿Bloquear a <strong>{nombre(bloqueo)}</strong> ({bloqueo.correo})? Perderá el acceso de inmediato, aunque tenga la sesión abierta. Sus pacientes, citas y dietas se conservan, y puedes desbloquearlo cuando quieras.</p>
+              <label htmlFor="motivo-bloqueo" className="mb-1 mt-4 block text-sm font-medium">Motivo (opcional, solo lo ves tú)</label>
+              <input id="motivo-bloqueo" value={motivoBloqueo} onChange={(e) => setMotivoBloqueo(e.target.value)} maxLength={300} className={inputClase} autoComplete="off" />
+            </>
+          )}
+          {errorVentana && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{errorVentana}</p>}
+          <div className="mt-4 flex gap-2">
+            <button onClick={confirmarBloqueo} disabled={trabajando} className={bloqueo.bloqueado ? botonPrincipal : "rounded-xl bg-red-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-60"}>{trabajando ? "Guardando..." : bloqueo.bloqueado ? "Sí, desbloquear" : "Sí, bloquear"}</button>
+            <button onClick={() => setBloqueo(null)} className={botonSecundario}>Cancelar</button>
+          </div>
         </Ventana>
       )}
 

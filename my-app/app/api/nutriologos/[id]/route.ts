@@ -12,7 +12,7 @@ async function buscar(id: string) {
   return data?.rol === "nutriologo" ? data : null;
 }
 
-// Editar datos; con "restablecer: true" genera una contraseña nueva (se muestra una sola vez).
+// Editar datos; con "bloquear: true/false" bloquea o desbloquea la cuenta; con "restablecer: true" genera una contraseña nueva (se muestra una sola vez).
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const superId = await exigirSuper();
   if (!superId) return NextResponse.json({ error: "No autorizado" }, { status: 403 });
@@ -23,6 +23,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const d = await req.json().catch(() => null);
   if (!d || typeof d !== "object") return NextResponse.json({ error: "Datos no válidos." }, { status: 400 });
   const admin = createAdminClient();
+
+  // Bloquear o desbloquear: la cuenta bloqueada pierde el acceso de inmediato (lo aplica la base de datos); sus pacientes y datos no se tocan.
+  if (typeof d.bloquear === "boolean") {
+    const motivo = String(d.motivo ?? "").trim().replace(/\s+/g, " ").slice(0, 300);
+    const cambios = d.bloquear ? { bloqueado: true, bloqueado_en: new Date().toISOString(), motivo_bloqueo: motivo || null } : { bloqueado: false, bloqueado_en: null, motivo_bloqueo: null };
+    const { error } = await admin.from("perfiles").update(cambios).eq("id", id);
+    if (error) return NextResponse.json({ error: d.bloquear ? "No se pudo bloquear al nutriólogo." : "No se pudo desbloquear al nutriólogo." }, { status: 500 });
+    await registrarBitacora(superId, { nutriologoId: id, entidad: "nutriologo", entidadId: id, accion: d.bloquear ? "Bloqueó a un nutriólogo" : "Desbloqueó a un nutriólogo", detalle: d.bloquear && motivo ? { motivo } : {} });
+    return NextResponse.json({ ok: true });
+  }
 
   if (d.restablecer === true) {
     const nueva = generarContrasena();
