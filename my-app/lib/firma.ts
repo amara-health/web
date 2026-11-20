@@ -5,8 +5,10 @@ import { construirMetricasPdf, type Medidas } from "@/lib/medidas";
 // Si es el nutriólogo quien descarga, son los suyos; si es el paciente, los de su nutriólogo.
 // Si la consulta falla (o aún no se ejecutó la migración 025), el PDF sale sin firma en lugar de fallar.
 export async function cargarFirma(supabase: SupabaseClient): Promise<{ nombre: string; escuela: string | null; cedula: string | null; carrera: string | null } | undefined> {
+  const t = performance.now();
   try {
     const { data } = await supabase.rpc("firma_nutriologo");
+    console.log(`[PDF] consulta de la firma: ${Math.round(performance.now() - t)} ms`);
     const f = data as { nombre?: string | null; escuela?: string | null; cedula?: string | null; carrera?: string | null } | null;
     return f?.nombre ? { nombre: f.nombre, escuela: f.escuela ?? null, cedula: f.cedula ?? null, carrera: f.carrera ?? null } : undefined;
   } catch {

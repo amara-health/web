@@ -40,7 +40,7 @@ export function leerMedidas(f: FormData): { fila?: Record<string, number | strin
 export const COLUMNAS_MEDIDAS = CAMPOS_MEDIDAS.map(([k]) => k).join(", ");
 
 export type Medidas = { tipo: string; [columna: string]: number | string | null };
-export type Metrica = { n: string; u: string; ini: number; act: number; mejor: "baja" | "sube" };
+export type Metrica = { n: string; u: string; ini: number; act: number; mejor: "baja" | "sube"; sinInicio?: boolean; sinActual?: boolean };
 
 // Medidas que se muestran en los gráficos: [columna, nombre, unidad, qué cambio es una mejora].
 const RESUMEN: [string, string, string, "baja" | "sube"][] = [
@@ -58,10 +58,12 @@ export function construirMetricas(inicio?: Medidas | null, actual?: Medidas | nu
   const base = actual ?? inicio;
   return RESUMEN.flatMap(([k, n, u, mejor]) => {
     const i = inicio[k];
-    // Si en la medición actual no se capturó esta medida, se conserva el valor de inicio (cambio = 0) en lugar de ocultarla.
-    const a = base[k] ?? i;
-    if (i == null || a == null || Number(i) === 0) return [];
-    return [{ n, u, ini: Number(i), act: Number(a), mejor }];
+    const a = base[k];
+    // Se muestra toda medida que tenga valor en el inicio o en la actual. Si falta uno de los dos, se usa el otro (cambio = 0) y se marca para la tabla.
+    const ini = i ?? a;
+    const act = a ?? i;
+    if (ini == null || act == null || Number(ini) === 0) return [];
+    return [{ n, u, ini: Number(ini), act: Number(act), mejor, sinInicio: i == null, sinActual: a == null }];
   });
 }
 

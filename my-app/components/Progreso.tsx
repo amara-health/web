@@ -55,8 +55,8 @@ export function TablaDatos({ metricas }: { metricas: Metrica[] }) {
         {metricas.map((m) => (
           <tr key={m.n}>
             <td className="py-2 font-semibold">{m.n}</td>
-            <td className="py-2">{m.ini} {m.u}</td>
-            <td className="py-2">{m.act} {m.u}</td>
+            <td className="py-2">{m.sinInicio ? "—" : `${m.ini} ${m.u}`}</td>
+            <td className="py-2">{m.sinActual ? "—" : `${m.act} ${m.u}`}</td>
           </tr>
         ))}
       </tbody>

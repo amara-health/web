@@ -19,7 +19,12 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
   // Datos del nutriólogo: nombre completo, escuela, carrera y cédula profesional (los tres últimos pueden faltar en cuentas antiguas).
   nutriologo?: { nombre: string; escuela?: string | null; cedula?: string | null; carrera?: string | null };
 }) {
+  // Tiempos por fase (se ven en la consola del navegador, F12): sirven para saber qué parte tarda.
+  const t0 = performance.now();
+  let tPrev = t0;
+  const marca = (fase: string) => { const t = performance.now(); console.log(`[PDF] ${fase}: ${Math.round(t - tPrev)} ms`); tPrev = t; };
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
+  marca("cargar librerías");
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
@@ -116,6 +121,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     autoTable(doc, opciones(y0));
   });
 
+  marca("menú semanal");
   // Nota de medidas al final.
   let y = (ultimoY() ?? TOPE) + 16;
   if (y > H - 30) {
@@ -158,6 +164,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     });
   }
 
+  marca("recomendaciones");
   // Progreso del paciente (morado) y firma del nutriólogo, al final del documento.
   let cursor = Math.max(ultimoY() ?? 0, y) + 16;
   const hacerEspacio = (alto: number) => {
@@ -240,6 +247,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     cursor = (ultimoY() ?? cursor) + 16;
   }
 
+  marca("progreso y datos del nutriólogo");
   // Firma: espacio en blanco para firmar a mano (al imprimir) y, debajo de la línea, nombre completo y cédula.
   if (info.nutriologo?.nombre) {
     const n = info.nutriologo;
@@ -265,5 +273,8 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
   }
 
   const archivo = `Dieta ${info.cliente} ${info.fecha}`.replace(/[^\p{L}\p{N} _.-]/gu, "").trim().replace(/\s+/g, " ");
+  marca("firma y nombre");
   doc.save(`${archivo}.pdf`);
+  marca("guardar archivo");
+  console.log(`[PDF] total en el navegador: ${Math.round(performance.now() - t0)} ms`);
 }
