@@ -1,6 +1,6 @@
 import type { UserOptions } from "jspdf-autotable";
 import { DIAS_DIETA, MEDIDAS_TXT, lineaItem, type ComidaDieta } from "@/lib/dieta";
-import type { Metrica } from "@/lib/medidas";
+import type { MetricaPdf } from "@/lib/medidas";
 
 // Genera y descarga el PDF de la dieta en el navegador (hoja horizontal, un cuadro por tiempo de comida).
 // Las librerías se cargan solo al descargar, para no hacer más pesada la página.
@@ -10,7 +10,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
   recomendaciones?: string[];
   meta?: { kcal: number; macros: { p: number; c: number; g: number } };
   // Progreso: cambio entre las medidas de inicio y las más recientes. seguimiento=false: aún solo hay medidas de inicio.
-  progreso?: { metricas: Metrica[]; seguimiento: boolean };
+  progreso?: { metricas: MetricaPdf[]; seguimiento: boolean };
   // Datos del nutriólogo: nombre completo, escuela, carrera y cédula profesional (los tres últimos pueden faltar en cuentas antiguas).
   nutriologo?: { nombre: string; escuela?: string | null; cedula?: string | null; carrera?: string | null };
 }) {
@@ -182,14 +182,15 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
         theme: "plain",
         head: [...cabeza("Tu progreso: de tu primera consulta a hoy", 4), ["Medida", "Inicio", "Actual", "Cambio"].map((t, i) => ({ content: t, styles: { halign: i ? ("center" as const) : ("left" as const), fontStyle: "bold" as const, fillColor: MORADO_CLARO, textColor: MORADO_OSCURO } }))],
         body: filas.map((m) => {
-          const dif = Math.round((m.act - m.ini) * 10) / 10;
-          const mejora = dif === 0 ? null : (m.mejor === "baja") === (dif < 0);
           const unidad = m.u ? ` ${m.u}` : "";
+          const gris = [100, 100, 100] as [number, number, number];
+          const dif = m.ini != null && m.act != null ? Math.round((m.act - m.ini) * 10) / 10 : null;
+          const mejora = dif === null || dif === 0 || m.mejor === "neutro" ? null : (m.mejor === "baja") === (dif < 0);
           return [
             { content: m.n },
-            { content: `${num(m.ini)}${unidad}`, styles: { halign: "center" as const } },
-            { content: `${num(m.act)}${unidad}`, styles: { halign: "center" as const } },
-            { content: dif === 0 ? "Sin cambio" : `${dif > 0 ? "+" : "−"}${num(Math.abs(dif))}${unidad}`, styles: { halign: "center" as const, fontStyle: "bold" as const, textColor: mejora === null ? ([100, 100, 100] as [number, number, number]) : mejora ? BUENO : MALO } },
+            { content: m.ini == null ? "—" : `${num(m.ini)}${unidad}`, styles: { halign: "center" as const } },
+            { content: m.act == null ? "—" : `${num(m.act)}${unidad}`, styles: { halign: "center" as const } },
+            { content: dif === null ? "—" : dif === 0 ? "Sin cambio" : `${dif > 0 ? "+" : "−"}${num(Math.abs(dif))}${unidad}`, styles: { halign: "center" as const, fontStyle: "bold" as const, textColor: mejora === null ? gris : mejora ? BUENO : MALO } },
           ];
         }),
         styles: { font: "helvetica", fontSize: 9, cellPadding: { top: 4, right: 8, bottom: 4, left: 8 }, valign: "middle", lineColor: LINEA_M, lineWidth: { top: 0, right: 0.4, bottom: 0.4, left: 0.4 }, textColor: [30, 30, 30] },

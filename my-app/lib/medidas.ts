@@ -64,6 +64,27 @@ export function construirMetricas(inicio?: Medidas | null, actual?: Medidas | nu
   });
 }
 
+// Para el PDF: todas las medidas numéricas registradas (no solo el resumen de las gráficas).
+export type MetricaPdf = { n: string; u: string; ini: number | null; act: number | null; mejor: "baja" | "sube" | "neutro" };
+const SUBE_PDF = new Set(["masa_muscular_kg", "masa_muscular_pct", "agua_pct"]);
+const NEUTRO_PDF = new Set(["talla", "circ_muneca", "cmb", "c_pierna", "c_pantorrilla"]);
+export function construirMetricasPdf(inicio?: Medidas | null, actual?: Medidas | null): MetricaPdf[] {
+  if (!inicio && !actual) return [];
+  const num = (m: Medidas | null | undefined, k: string) => {
+    const v = m?.[k];
+    return v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v);
+  };
+  const campos = CAMPOS_MEDIDAS.filter(([k]) => k !== "complexion");
+  const repetidos = new Set(campos.map(([, n]) => n).filter((n, i, a) => a.indexOf(n) !== i));
+  return campos.flatMap(([k, n, u]) => {
+    const ini = num(inicio, k);
+    const act = num(actual, k);
+    if (ini == null && act == null) return [];
+    const nombre = repetidos.has(n) && u ? `${n} (${u})` : n;
+    return [{ n: nombre, u, ini, act, mejor: SUBE_PDF.has(k) ? ("sube" as const) : NEUTRO_PDF.has(k) ? ("neutro" as const) : ("baja" as const) }];
+  });
+}
+
 // Registro de medidas ligado a una cita (para el historial de citas).
 export type MedidasDeCita = { cita_id: string; peso: number | null; imc: number | null; grasa_pct: number | null; sin_cambios: boolean };
 export const COLUMNAS_MEDIDAS_CITA = "cita_id, peso, imc, grasa_pct, sin_cambios";

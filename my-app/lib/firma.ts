@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { construirMetricas, type Medidas } from "@/lib/medidas";
+import { construirMetricasPdf, type Medidas } from "@/lib/medidas";
 
 // Datos para la firma del PDF de la dieta: nombre completo, escuela, carrera y cédula del nutriólogo.
 // Si es el nutriólogo quien descarga, son los suyos; si es el paciente, los de su nutriólogo.
@@ -16,5 +16,5 @@ export async function cargarFirma(supabase: SupabaseClient): Promise<{ nombre: s
 
 // Progreso para el PDF: cambio entre las medidas de inicio y las más recientes. Sin medidas de seguimiento, solo se avisa.
 export function progresoPdf(inicio: Medidas | null, actual: Medidas | null) {
-  return { metricas: inicio && actual ? construirMetricas(inicio, actual) : [], seguimiento: !!(inicio && actual) };
+  return { metricas: inicio && actual ? construirMetricasPdf(inicio, actual) : [], seguimiento: !!(inicio && actual) };
 }
