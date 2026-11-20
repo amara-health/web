@@ -80,9 +80,12 @@ export function construirMetricasPdf(inicio?: Medidas | null, actual?: Medidas |
   const campos = CAMPOS_MEDIDAS.filter(([k]) => k !== "complexion");
   const repetidos = new Set(campos.map(([, n]) => n).filter((n, i, a) => a.indexOf(n) !== i));
   return campos.flatMap(([k, n, u]) => {
-    const ini = num(inicio, k);
-    const act = num(actual, k);
-    if (ini == null && act == null) return [];
+    // Si la medida solo se registró en un momento, se usa ese valor en ambas columnas (cambio = 0) en lugar de dejar rayas.
+    const i0 = num(inicio, k);
+    const a0 = num(actual, k);
+    if (i0 == null && a0 == null) return [];
+    const ini = i0 ?? a0;
+    const act = a0 ?? i0;
     const nombre = repetidos.has(n) && u ? `${n} (${u})` : n;
     return [{ n: nombre, u, ini, act, mejor: SUBE_PDF.has(k) ? ("sube" as const) : NEUTRO_PDF.has(k) ? ("neutro" as const) : ("baja" as const) }];
   });

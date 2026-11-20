@@ -225,29 +225,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     }
   }
 
-  // Sección con la información del nutriólogo (gris azulado), antes de la firma.
-  if (info.nutriologo?.nombre) {
-    const n = info.nutriologo;
-    const PIZARRA: [number, number, number] = [51, 65, 85];
-    const PIZARRA_CLARO: [number, number, number] = [241, 245, 249];
-    const LINEA_P: [number, number, number] = [203, 213, 225];
-    const datos: [string, string][] = [["Nombre completo", n.nombre], ...(n.escuela ? [["Escuela", n.escuela] as [string, string]] : []), ...(n.carrera ? [["Carrera estudiada", n.carrera] as [string, string]] : []), ...(n.cedula ? [["Cédula profesional", n.cedula] as [string, string]] : [])];
-    hacerEspacio(34 + datos.length * 20);
-    autoTable(doc, {
-      startY: cursor,
-      margin: { top: TOPE_SIGUIENTES, left: M, right: M, bottom: 36 },
-      tableWidth: Math.min(ancho, 460),
-      theme: "plain",
-      head: [[{ content: "Tu nutriólogo", colSpan: 2, styles: { halign: "left", fontStyle: "bold", fontSize: 10, fillColor: PIZARRA, textColor: [255, 255, 255], cellPadding: { top: 5, right: 8, bottom: 5, left: 8 } } }]],
-      body: datos.map(([k, v]) => [{ content: k, styles: { fontStyle: "bold", fillColor: PIZARRA_CLARO, cellWidth: 120 } }, { content: v }]),
-      styles: { font: "helvetica", fontSize: 9, cellPadding: { top: 4, right: 8, bottom: 4, left: 8 }, valign: "middle", overflow: "linebreak", lineColor: LINEA_P, lineWidth: { top: 0, right: 0.4, bottom: 0.4, left: 0.4 }, textColor: [30, 30, 30] },
-      rowPageBreak: "avoid",
-      didDrawPage: (d) => encabezado(d.pageNumber),
-    });
-    cursor = (ultimoY() ?? cursor) + 16;
-  }
-
-  marca("progreso y datos del nutriólogo");
+  marca("progreso");
   // Firma: espacio en blanco para firmar a mano (al imprimir) y, debajo de la línea, nombre completo y cédula.
   if (info.nutriologo?.nombre) {
     const n = info.nutriologo;
