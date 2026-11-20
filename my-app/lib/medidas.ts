@@ -104,6 +104,16 @@ export function resumenMedidas(m: MedidasDeCita): string {
   return [m.peso != null && `Peso ${n(m.peso)} kg`, m.imc != null && `IMC ${n(m.imc)}`, m.grasa_pct != null && `Grasa ${n(m.grasa_pct)} %`].filter(Boolean).join(" · ");
 }
 
+// Porcentaje = parte (kg) / peso (kg) × 100, con un decimal. Se usa para masa muscular y grasa. Devuelve null si faltan datos.
+export const PCT_AUTOMATICOS: [string, string][] = [["masa_muscular_kg", "masa_muscular_pct"], ["grasa_kg", "grasa_pct"]];
+export function calcularPct(kg: unknown, peso: unknown): string | null {
+  if (String(kg ?? "").trim() === "") return null;
+  const k = Number(kg);
+  const p = Number(peso);
+  if (!(k >= 0) || !(p > 0)) return null;
+  return ((k / p) * 100).toFixed(1);
+}
+
 // IMC = peso (kg) / talla (m)², con un decimal. Devuelve null si faltan datos o la talla no parece estar en centímetros (50 a 250).
 export function calcularImc(peso: unknown, talla: unknown): string | null {
   const p = Number(peso);

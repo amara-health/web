@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { COMPLEXIONES, MEDIDAS_OBLIGATORIAS, MEDIDAS_OPCIONALES, calcularImc } from "@/lib/medidas";
+import { COMPLEXIONES, MEDIDAS_OBLIGATORIAS, MEDIDAS_OPCIONALES, PCT_AUTOMATICOS, calcularImc, calcularPct } from "@/lib/medidas";
 
 // Campos de las medidas: primero los obligatorios (peso, talla e IMC) y después los opcionales.
 // Con "valores" + "onCambio" es controlado; con "valoresIniciales" se deja al formulario.
@@ -22,6 +22,14 @@ export function CamposMedidas({ prefijo, clase, valores, onCambio, valoresInicia
             const imc = calcularImc(k === "peso" ? e.target.value : valores.peso, k === "talla" ? e.target.value : valores.talla);
             if (imc) onCambio?.("imc", imc);
           }
+          // % de masa muscular y de grasa = kg / peso × 100; se recalculan al cambiar los kg o el peso y se pueden corregir a mano.
+          if (k === "peso" || PCT_AUTOMATICOS.some(([kg]) => kg === k)) {
+            const peso = k === "peso" ? e.target.value : valores.peso;
+            for (const [kg, pct] of PCT_AUTOMATICOS) {
+              const v = calcularPct(k === kg ? e.target.value : valores[kg], peso);
+              if (v) onCambio?.(pct, v);
+            }
+          }
         },
       }
     : { defaultValue: valoresIniciales?.[k] == null ? "" : String(valoresIniciales[k]) });
@@ -29,11 +37,19 @@ export function CamposMedidas({ prefijo, clase, valores, onCambio, valoresInicia
   function alEscribir(e: FormEvent<HTMLDivElement>) {
     if (valores) return;
     const campo = e.target as HTMLInputElement;
-    if (campo.name !== "peso" && campo.name !== "talla") return;
     const leer = (k: string) => (document.getElementById(`${prefijo}-${k}`) as HTMLInputElement | null)?.value;
-    const imc = calcularImc(leer("peso"), leer("talla"));
-    const destino = document.getElementById(`${prefijo}-imc`) as HTMLInputElement | null;
-    if (imc && destino) destino.value = imc;
+    if (campo.name === "peso" || campo.name === "talla") {
+      const imc = calcularImc(leer("peso"), leer("talla"));
+      const destino = document.getElementById(`${prefijo}-imc`) as HTMLInputElement | null;
+      if (imc && destino) destino.value = imc;
+    }
+    if (campo.name === "peso" || PCT_AUTOMATICOS.some(([kg]) => kg === campo.name)) {
+      for (const [kg, pct] of PCT_AUTOMATICOS) {
+        const v = calcularPct(leer(kg), leer("peso"));
+        const destino = document.getElementById(`${prefijo}-${pct}`) as HTMLInputElement | null;
+        if (v && destino) destino.value = v;
+      }
+    }
   }
   const etiqueta = "mb-1 block text-xs font-medium text-stone-500";
   return (
@@ -52,6 +68,7 @@ export function CamposMedidas({ prefijo, clase, valores, onCambio, valoresInicia
       </div>
       <div>
         <h4 className="mb-2 text-sm font-semibold">Datos opcionales</h4>
+        <p className="mb-2 text-xs text-stone-500">El % de masa muscular y el % de grasa se calculan solos con los kg y el peso; puedes corregirlos si lo necesitas.</p>
         <div className="grid grid-cols-2 gap-3">
           {MEDIDAS_OPCIONALES.map(([k, n, u]) => (
             <div key={k}>

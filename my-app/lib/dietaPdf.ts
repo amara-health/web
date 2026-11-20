@@ -190,17 +190,16 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
       autoTable(doc, {
         startY: cursor,
         margin: { top: TOPE_SIGUIENTES, left: M, right: M, bottom: 36 },
-        tableWidth: Math.min(ancho, 540),
+        tableWidth: Math.min(ancho, 460),
         theme: "plain",
-        head: [...cabeza("Tu progreso: de tu primera consulta a hoy", 5), ["Medida", "Inicio", "Última visita", "Actual", "Cambio"].map((t, i) => ({ content: t, styles: { halign: i ? ("center" as const) : ("left" as const), fontStyle: "bold" as const, fillColor: MORADO_CLARO, textColor: MORADO_OSCURO } }))],
+        head: [...cabeza("Tu progreso: última visita y hoy", 4), ["Medida", "Última visita", "Actual", "Cambio"].map((t, i) => ({ content: t, styles: { halign: i ? ("center" as const) : ("left" as const), fontStyle: "bold" as const, fillColor: MORADO_CLARO, textColor: MORADO_OSCURO } }))],
         body: filas.map((m) => {
           const unidad = m.u ? ` ${m.u}` : "";
           const gris = [100, 100, 100] as [number, number, number];
-          const dif = m.ini != null && m.act != null ? Math.round((m.act - m.ini) * 10) / 10 : null;
+          const dif = m.prev != null && m.act != null ? Math.round((m.act - m.prev) * 10) / 10 : null;
           const mejora = dif === null || dif === 0 || m.mejor === "neutro" ? null : (m.mejor === "baja") === (dif < 0);
           return [
             { content: m.n },
-            { content: m.ini == null ? "—" : `${num(m.ini)}${unidad}`, styles: { halign: "center" as const } },
             { content: m.prev == null ? "—" : `${num(m.prev)}${unidad}`, styles: { halign: "center" as const } },
             { content: m.act == null ? "—" : `${num(m.act)}${unidad}`, styles: { halign: "center" as const } },
             { content: dif === null ? "—" : dif === 0 ? "Sin cambio" : `${dif > 0 ? "+" : "−"}${num(Math.abs(dif))}${unidad}`, styles: { halign: "center" as const, fontStyle: "bold" as const, textColor: mejora === null ? gris : mejora ? BUENO : MALO } },
