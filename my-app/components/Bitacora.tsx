@@ -13,7 +13,7 @@ const ENTIDADES: [string, string][] = [["", "Todo"], ["paciente", "Pacientes"], 
 const ROLES: Record<string, string> = { supernutriologo: "Supernutriólogo", nutriologo: "Nutriólogo", cliente: "Paciente", sistema: "Sistema" };
 const ETIQUETAS: Record<string, string> = {
   nombre: "nombre", apellido: "apellido", fecha_nacimiento: "fecha de nacimiento", genero: "género", colonia: "colonia", municipio: "municipio", codigo_postal: "código postal",
-  telefono: "teléfono", correo: "correo", estado_civil: "estado civil", motivo_consulta: "motivo de consulta", historia: "historia clínica", celular: "celular", escuela: "escuela",
+  telefono: "teléfono", correo: "correo", estado_civil: "estado civil", motivo_consulta: "motivo de consulta", historia: "historia clínica", celular: "celular", escuela: "escuela", cedula: "cédula profesional", carrera: "carrera",
   fecha_hora: "fecha y hora", monto: "monto", pago_metodo: "método de pago", pago_estado: "estado del pago", estado: "estado", link_cobro: "enlace de cobro", contenido: "contenido",
   nombre_dieta: "nombre", activa: "activa", peso: "peso", talla: "talla", imc: "IMC", sin_cambios: "sin cambios",
 };

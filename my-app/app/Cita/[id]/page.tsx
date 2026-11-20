@@ -13,6 +13,7 @@ import { estructuradosDe } from "@/lib/historia";
 import { ALCANCE_COMPLETO, MAX_COLACIONES, TIEMPOS_PRINCIPALES, detalleDe, type DietaGen, type TiempoPrincipal, limpiarRecomendaciones, sumarNutrimentos, textoNutr, type Nutrimentos } from "@/lib/dieta";
 import { revisarAlergias, type AlertaAlergia } from "@/lib/alergias";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
+import { cargarFirma, progresoPdf } from "@/lib/firma";
 import { ACTIVIDADES, KCAL_MAX, KCAL_MIN, MACROS_POR_OBJETIVO, OBJETIVOS, desglosarKcal, gramosDe, macrosValidos, type ActividadId, type ObjetivoId } from "@/lib/calorias";
 
 // Pasos del proceso de cita. Para agregar uno: súmalo aquí y agrega su bloque en el render.
@@ -273,7 +274,7 @@ function CitaContenido() {
   }
 
   async function generarDieta(conObservaciones = false) {
-    if (!paciente) return;
+    if (!paciente || generando) return; // un solo clic = una sola generación (cada una consume la API de pago)
     const kcal = Number(kcalTxt);
     if (!Number.isInteger(kcal) || kcal < KCAL_MIN || kcal > KCAL_MAX) return setError(`Escribe la meta diaria de calorías (entre ${KCAL_MIN} y ${KCAL_MAX}).`);
     if (!macrosValidos(macrosNum)) return setError("El reparto de macronutrientes debe sumar 100 %, con cada uno entre 5 y 70 %.");
@@ -328,7 +329,7 @@ function CitaContenido() {
     setGenerandoPdf(true);
     setError("");
     try {
-      await descargarDietaPdf(dietaGen.dias, { cliente: `${paciente.nombre} ${paciente.apellido}`.trim(), fecha: dietaGuardada.fecha, recomendaciones: recomendaciones(), meta: dietaGen.meta });
+      await descargarDietaPdf(dietaGen.dias, { cliente: `${paciente.nombre} ${paciente.apellido}`.trim(), fecha: dietaGuardada.fecha, recomendaciones: recomendaciones(), meta: dietaGen.meta, progreso: progresoPdf(inicio, actual), nutriologo: await cargarFirma(supabase) });
     } catch {
       setError("No se pudo generar el PDF. Inténtalo de nuevo.");
     } finally {
@@ -627,7 +628,7 @@ function CitaContenido() {
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" onClick={() => { setObservaciones(""); setDietaGen(null); }} className={botonSec}>Cambiar datos</button>
-                    <button type="button" onClick={() => void generarDieta(true)} className={botonSec}>Generar otra dieta</button>
+                    <button type="button" disabled={generando} onClick={() => void generarDieta(true)} className={`${botonSec} disabled:opacity-60`}>{generando ? "Generando..." : "Generar otra dieta"}</button>
                   </div>
                 </>
               ) : (

@@ -8,7 +8,7 @@ import { registrarBitacora } from "@/lib/bitacora";
 export async function GET() {
   if (!(await exigirSuper())) return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   const admin = createAdminClient();
-  const { data: nutris, error } = await admin.from("perfiles").select("id, nombre, apellido, celular, correo, escuela, created_at").eq("rol", "nutriologo").order("created_at", { ascending: false });
+  const { data: nutris, error } = await admin.from("perfiles").select("id, nombre, apellido, celular, correo, escuela, cedula, carrera, created_at").eq("rol", "nutriologo").order("created_at", { ascending: false });
   if (error) return NextResponse.json({ error: "No se pudo cargar la lista." }, { status: 500 });
   const { data: clientes } = await admin.from("clientes").select("nutriologo_id");
   const conteo = new Map<string, number>();
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     email: v.datos.correo,
     password: contrasena,
     email_confirm: true,
-    user_metadata: { rol: "nutriologo", nombre: v.datos.nombre, apellido: v.datos.apellido, celular: v.datos.celular, escuela: v.datos.escuela },
+    user_metadata: { rol: "nutriologo", nombre: v.datos.nombre, apellido: v.datos.apellido, celular: v.datos.celular, escuela: v.datos.escuela, cedula: v.datos.cedula, carrera: v.datos.carrera },
   });
   if (error) {
     const yaExiste = /registered|already|exists/i.test(error.message);

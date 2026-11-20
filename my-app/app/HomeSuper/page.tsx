@@ -7,7 +7,7 @@ import PanelEstadisticas from "@/components/PanelEstadisticas";
 import DocumentosNutriologo from "@/components/DocumentosNutriologo";
 import Bitacora from "@/components/Bitacora";
 
-type Nutriologo = { id: string; nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; escuela?: string | null; documentos?: number; pacientes: number };
+type Nutriologo = { id: string; nombre: string | null; apellido: string | null; celular: string | null; correo: string | null; escuela?: string | null; cedula?: string | null; carrera?: string | null; documentos?: number; pacientes: number };
 
 const inputClase =
   "w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base text-stone-900 placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20";
@@ -162,7 +162,7 @@ export default function HomeSuper() {
                 <div className="min-w-0">
                   <p className="font-semibold">{nombre(n)}</p>
                   <p className="truncate text-sm text-stone-500">{n.correo} · {n.celular}</p>
-                  <p className="text-sm text-stone-500">{n.escuela ? `${n.escuela} · ` : "Sin escuela registrada · "}{n.documentos ?? 0} {n.documentos === 1 ? "documento" : "documentos"} · {n.pacientes} {n.pacientes === 1 ? "paciente" : "pacientes"}</p>
+                  <p className="text-sm text-stone-500">{n.escuela ? `${n.escuela} · ` : "Sin escuela registrada · "}{n.cedula ? `Cédula ${n.cedula} · ` : "Sin cédula · "}{n.documentos ?? 0} {n.documentos === 1 ? "documento" : "documentos"} · {n.pacientes} {n.pacientes === 1 ? "paciente" : "pacientes"}</p>
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => { setErrorVentana(""); setFormulario(n); }} className={botonSecundario}>Editar</button>
@@ -185,6 +185,10 @@ export default function HomeSuper() {
             <Campo id="celular" etiqueta="Celular" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} title="10 dígitos, solo números" required defaultValue={editando?.celular ?? ""} onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, ""); }} />
             <Campo id="correo" etiqueta="Correo electrónico" type="email" required defaultValue={editando?.correo ?? ""} autoComplete="off" />
             <Campo id="escuela" etiqueta="Escuela donde realizó sus estudios" required minLength={3} maxLength={120} placeholder="Nombre de la universidad o escuela" defaultValue={editando?.escuela ?? ""} autoComplete="off" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Campo id="carrera" etiqueta="Carrera estudiada" required minLength={3} maxLength={120} placeholder="Ej. Licenciatura en Nutrición" defaultValue={editando?.carrera ?? ""} autoComplete="off" />
+              <Campo id="cedula" etiqueta="Cédula profesional" inputMode="numeric" pattern="[0-9]{7,8}" maxLength={8} title="7 u 8 dígitos, solo números" required defaultValue={editando?.cedula ?? ""} autoComplete="off" onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, ""); }} />
+            </div>
             {!editando && <p className="text-xs text-stone-500">Los documentos (cédula, título, etc.; hasta 5 PDF) los sube el propio nutriólogo desde “Perfil profesional” al entrar a su cuenta.</p>}
             {!editando && (
               <div>

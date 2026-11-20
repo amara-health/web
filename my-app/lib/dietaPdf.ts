@@ -1,9 +1,19 @@
 import type { UserOptions } from "jspdf-autotable";
 import { DIAS_DIETA, MEDIDAS_TXT, lineaItem, type ComidaDieta } from "@/lib/dieta";
+import type { Metrica } from "@/lib/medidas";
 
 // Genera y descarga el PDF de la dieta en el navegador (hoja horizontal, un cuadro por tiempo de comida).
 // Las librerías se cargan solo al descargar, para no hacer más pesada la página.
-export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, info: { cliente: string; fecha: string; recomendaciones?: string[]; meta?: { kcal: number; macros: { p: number; c: number; g: number } } }) {
+export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, info: {
+  cliente: string;
+  fecha: string;
+  recomendaciones?: string[];
+  meta?: { kcal: number; macros: { p: number; c: number; g: number } };
+  // Progreso: cambio entre las medidas de inicio y las más recientes. seguimiento=false: aún solo hay medidas de inicio.
+  progreso?: { metricas: Metrica[]; seguimiento: boolean };
+  // Datos del nutriólogo: nombre completo, escuela, carrera y cédula profesional (los tres últimos pueden faltar en cuentas antiguas).
+  nutriologo?: { nombre: string; escuela?: string | null; cedula?: string | null; carrera?: string | null };
+}) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
   const W = doc.internal.pageSize.getWidth();
@@ -134,6 +144,111 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
       rowPageBreak: "avoid",
       didDrawPage: (d) => encabezado(d.pageNumber),
     });
+  }
+
+  // Progreso del paciente (morado) y firma del nutriólogo, al final del documento.
+  let cursor = Math.max(ultimoY() ?? 0, y) + 16;
+  const hacerEspacio = (alto: number) => {
+    if (cursor + alto <= H - 36) return;
+    doc.addPage();
+    encabezado(doc.getNumberOfPages());
+    cursor = TOPE + 8;
+  };
+
+  if (info.progreso) {
+    const MORADO: [number, number, number] = [109, 40, 217];
+    const MORADO_OSCURO: [number, number, number] = [76, 29, 149];
+    const MORADO_CLARO: [number, number, number] = [245, 243, 255];
+    const LINEA_M: [number, number, number] = [221, 214, 254];
+    const BUENO: [number, number, number] = [4, 120, 87];
+    const MALO: [number, number, number] = [185, 28, 28];
+    const num = (v: number) => v.toLocaleString("es-MX", { maximumFractionDigits: 1 });
+    const { metricas, seguimiento } = info.progreso;
+    const filas = seguimiento ? metricas : [];
+    hacerEspacio(34 + Math.max(filas.length, 1) * 20);
+    const cabeza = (txt: string, span: number) => [[{ content: txt, colSpan: span, styles: { halign: "left" as const, fontStyle: "bold" as const, fontSize: 10, fillColor: MORADO, textColor: [255, 255, 255] as [number, number, number], cellPadding: { top: 5, right: 8, bottom: 5, left: 8 } } }]];
+    if (filas.length) {
+      autoTable(doc, {
+        startY: cursor,
+        margin: { top: TOPE, left: M, right: M, bottom: 36 },
+        tableWidth: Math.min(ancho, 460),
+        theme: "plain",
+        head: [...cabeza("Tu progreso: de tu primera consulta a hoy", 4), ["Medida", "Inicio", "Actual", "Cambio"].map((t, i) => ({ content: t, styles: { halign: i ? ("center" as const) : ("left" as const), fontStyle: "bold" as const, fillColor: MORADO_CLARO, textColor: MORADO_OSCURO } }))],
+        body: filas.map((m) => {
+          const dif = Math.round((m.act - m.ini) * 10) / 10;
+          const mejora = dif === 0 ? null : (m.mejor === "baja") === (dif < 0);
+          const unidad = m.u ? ` ${m.u}` : "";
+          return [
+            { content: m.n },
+            { content: `${num(m.ini)}${unidad}`, styles: { halign: "center" as const } },
+            { content: `${num(m.act)}${unidad}`, styles: { halign: "center" as const } },
+            { content: dif === 0 ? "Sin cambio" : `${dif > 0 ? "+" : "−"}${num(Math.abs(dif))}${unidad}`, styles: { halign: "center" as const, fontStyle: "bold" as const, textColor: mejora === null ? ([100, 100, 100] as [number, number, number]) : mejora ? BUENO : MALO } },
+          ];
+        }),
+        styles: { font: "helvetica", fontSize: 9, cellPadding: { top: 4, right: 8, bottom: 4, left: 8 }, valign: "middle", lineColor: LINEA_M, lineWidth: { top: 0, right: 0.4, bottom: 0.4, left: 0.4 }, textColor: [30, 30, 30] },
+        rowPageBreak: "avoid",
+        didDrawPage: (d) => encabezado(d.pageNumber),
+      });
+      cursor = (ultimoY() ?? cursor) + 16;
+    } else {
+      autoTable(doc, {
+        startY: cursor,
+        margin: { top: TOPE, left: M, right: M, bottom: 36 },
+        tableWidth: Math.min(ancho, 460),
+        theme: "plain",
+        head: cabeza("Tu progreso", 1),
+        body: [[{ content: "Aún no hay medidas de seguimiento para comparar. Aquí verás cómo avanzas cuando tu nutriólogo las registre.", styles: { fillColor: MORADO_CLARO, textColor: MORADO_OSCURO } }]],
+        styles: { font: "helvetica", fontSize: 9, cellPadding: { top: 4, right: 8, bottom: 4, left: 8 }, lineColor: LINEA_M, lineWidth: { top: 0, right: 0.4, bottom: 0.4, left: 0.4 } },
+        didDrawPage: (d) => encabezado(d.pageNumber),
+      });
+      cursor = (ultimoY() ?? cursor) + 16;
+    }
+  }
+
+  // Sección con la información del nutriólogo (gris azulado), antes de la firma.
+  if (info.nutriologo?.nombre) {
+    const n = info.nutriologo;
+    const PIZARRA: [number, number, number] = [51, 65, 85];
+    const PIZARRA_CLARO: [number, number, number] = [241, 245, 249];
+    const LINEA_P: [number, number, number] = [203, 213, 225];
+    const datos: [string, string][] = [["Nombre completo", n.nombre], ...(n.escuela ? [["Escuela", n.escuela] as [string, string]] : []), ...(n.carrera ? [["Carrera estudiada", n.carrera] as [string, string]] : []), ...(n.cedula ? [["Cédula profesional", n.cedula] as [string, string]] : [])];
+    hacerEspacio(34 + datos.length * 20);
+    autoTable(doc, {
+      startY: cursor,
+      margin: { top: TOPE, left: M, right: M, bottom: 36 },
+      tableWidth: Math.min(ancho, 460),
+      theme: "plain",
+      head: [[{ content: "Tu nutriólogo", colSpan: 2, styles: { halign: "left", fontStyle: "bold", fontSize: 10, fillColor: PIZARRA, textColor: [255, 255, 255], cellPadding: { top: 5, right: 8, bottom: 5, left: 8 } } }]],
+      body: datos.map(([k, v]) => [{ content: k, styles: { fontStyle: "bold", fillColor: PIZARRA_CLARO, cellWidth: 120 } }, { content: v }]),
+      styles: { font: "helvetica", fontSize: 9, cellPadding: { top: 4, right: 8, bottom: 4, left: 8 }, valign: "middle", overflow: "linebreak", lineColor: LINEA_P, lineWidth: { top: 0, right: 0.4, bottom: 0.4, left: 0.4 }, textColor: [30, 30, 30] },
+      rowPageBreak: "avoid",
+      didDrawPage: (d) => encabezado(d.pageNumber),
+    });
+    cursor = (ultimoY() ?? cursor) + 16;
+  }
+
+  // Firma: espacio en blanco para firmar a mano (al imprimir) y, debajo de la línea, nombre completo y cédula.
+  if (info.nutriologo?.nombre) {
+    const n = info.nutriologo;
+    hacerEspacio(96);
+    const ancho_f = 240;
+    const x0 = W - M - ancho_f - 20;
+    const yLinea = cursor + 52;
+    doc.setDrawColor(30, 30, 30);
+    doc.setLineWidth(0.8);
+    doc.line(x0, yLinea, x0 + ancho_f, yLinea);
+    doc.setTextColor(30, 30, 30);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text(n.nombre, x0 + ancho_f / 2, yLinea + 14, { align: "center", maxWidth: ancho_f });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    let yy = yLinea + 27;
+    if (n.carrera) { doc.text(n.carrera, x0 + ancho_f / 2, yy, { align: "center", maxWidth: ancho_f }); yy += 12; }
+    if (n.cedula) { doc.text(`Cédula profesional: ${n.cedula}`, x0 + ancho_f / 2, yy, { align: "center" }); yy += 12; }
+    doc.setFontSize(7.5);
+    doc.setTextColor(...GRIS);
+    doc.text("Firma del nutriólogo", x0 + ancho_f / 2, yy, { align: "center" });
   }
 
   const archivo = `Dieta ${info.cliente} ${info.fecha}`.replace(/[^\p{L}\p{N} _.-]/gu, "").trim().replace(/\s+/g, " ");

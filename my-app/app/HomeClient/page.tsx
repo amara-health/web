@@ -10,6 +10,7 @@ import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, type Medidas } from "@/lib/medidas";
 import { lineaItem, limpiarRecomendaciones, sumarNutrimentos, textoNutr, type ComidaDieta, type GrupoDieta } from "@/lib/dieta";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
+import { cargarFirma, progresoPdf } from "@/lib/firma";
 
 const FRASES = [
   "Qué gusto verte de nuevo. Hoy es un buen día para cuidarte.",
@@ -197,7 +198,7 @@ export default function HomeClient() {
     setErrorPdf("");
     setBajandoPdf(d.id);
     try {
-      await descargarDietaPdf(d.dias as unknown as Record<string, ComidaDieta[]>, { cliente: nombreCompleto || nombre || "Paciente", fecha: d.fecha, recomendaciones: d.recomendaciones });
+      await descargarDietaPdf(d.dias as unknown as Record<string, ComidaDieta[]>, { cliente: nombreCompleto || nombre || "Paciente", fecha: d.fecha, recomendaciones: d.recomendaciones, progreso: progresoPdf(inicio, actual), nutriologo: await cargarFirma(supabase) });
     } catch {
       setErrorPdf("No pudimos generar el PDF. Inténtalo de nuevo.");
     }

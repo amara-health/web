@@ -7,15 +7,15 @@ import DocumentosNutriologo from "@/components/DocumentosNutriologo";
 
 export default function PerfilProfesional() {
   const [supabase] = useState(() => createClient());
-  const [datos, setDatos] = useState<{ nombre: string; escuela: string } | null>(null);
+  const [datos, setDatos] = useState<{ nombre: string; escuela: string; carrera: string; cedula: string } | null>(null);
   const [cargando, setCargando] = useState(true);
 
   useEffect(() => {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        const { data } = await supabase.from("perfiles").select("nombre, apellido, escuela").eq("id", user.id).maybeSingle();
-        if (data) setDatos({ nombre: `${data.nombre ?? ""} ${data.apellido ?? ""}`.trim(), escuela: data.escuela ?? "" });
+        const { data } = await supabase.from("perfiles").select("nombre, apellido, escuela, carrera, cedula").eq("id", user.id).maybeSingle();
+        if (data) setDatos({ nombre: `${data.nombre ?? ""} ${data.apellido ?? ""}`.trim(), escuela: data.escuela ?? "", carrera: data.carrera ?? "", cedula: data.cedula ?? "" });
       }
       setCargando(false);
     })();
@@ -38,6 +38,8 @@ export default function PerfilProfesional() {
           {cargando ? <p className="text-sm text-stone-500">Cargando...</p> : (
             <dl className="space-y-3 text-sm">
               <div><dt className="text-stone-500">Nombre</dt><dd className="font-semibold">{datos?.nombre || "—"}</dd></div>
+              <div><dt className="text-stone-500">Carrera estudiada</dt><dd className="font-semibold">{datos?.carrera || "Aún no registrada (pídele al administrador que la capture)"}</dd></div>
+              <div><dt className="text-stone-500">Cédula profesional</dt><dd className="font-semibold">{datos?.cedula || "Aún no registrada (pídele al administrador que la capture)"}</dd></div>
               <div><dt className="text-stone-500">Escuela donde realizó sus estudios</dt><dd className="font-semibold">{datos?.escuela || "Aún no registrada (pídele al administrador que la capture)"}</dd></div>
             </dl>
           )}

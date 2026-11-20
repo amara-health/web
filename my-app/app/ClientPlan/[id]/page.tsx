@@ -16,6 +16,7 @@ import { seccionesDe, type Ficha } from "@/lib/ficha";
 import { PdfAnalisis } from "@/components/PdfAnalisis";
 import { EstrellasLectura } from "@/components/Estrellas";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
+import { cargarFirma, progresoPdf } from "@/lib/firma";
 
 type Modal = null | "info" | "historia" | "cita" | "progreso";
 type Cliente = {
@@ -201,14 +202,21 @@ function ClientPlanContenido() {
       // 23P01 = la base de datos detectó que la cita se traslapa con otra del mismo nutriólogo: se busca con quién para decírselo.
       const desde = new Date(cuando.getTime() - 3600_000).toISOString();
       const hasta = new Date(cuando.getTime() + 3600_000).toISOString();
-      const { data: otras } = await supabase.from("citas").select("fecha_hora, clientes(nombre, apellido)").neq("estado", "cancelada").gt("fecha_hora", desde).lt("fecha_hora", hasta).limit(1);
-      const o = (otras as unknown as { fecha_hora: string; clientes: { nombre: string; apellido: string } | null }[] | null)?.[0];
+      const { data: otras } = await supabase.from("citas").select("fecha_hora, estado, concluida_en, clientes(nombre, apellido)").neq("estado", "cancelada").gt("fecha_hora", desde).lt("fecha_hora", hasta);
+      // Una cita concluida antes de tiempo solo ocupa hasta su hora de término (igual que la regla de la base de datos).
+      const finDe = (c: { fecha_hora: string; estado: string; concluida_en: string | null }) => {
+        const ini = new Date(c.fecha_hora).getTime();
+        if (c.estado !== "concluida" || !c.concluida_en) return ini + 3600_000;
+        return Math.max(Math.min(new Date(c.concluida_en).getTime(), ini + 3600_000), ini + 60_000);
+      };
+      const nueva = cuando.getTime();
+      const o = (otras as unknown as { fecha_hora: string; estado: string; concluida_en: string | null; clientes: { nombre: string; apellido: string } | null }[] | null)?.find((c) => new Date(c.fecha_hora).getTime() < nueva + 3600_000 && finDe(c) > nueva);
       const quien = o?.clientes ? `${o.clientes.nombre} ${o.clientes.apellido}`.trim() : "";
       const hora = o ? new Date(o.fecha_hora).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }) : "";
       return setErrorModal(
         quien
-          ? `Ese horario se cruza con la cita de ${quien} a las ${hora}. Las citas duran 1 hora; elige otra hora.`
-          : "Ya tienes una cita que se cruza con ese horario. Las citas duran 1 hora; elige otra hora."
+          ? `Ese horario se cruza con la cita de ${quien} a las ${hora}. Las citas duran 1 hora, o hasta que se concluyen; elige otra hora.`
+          : "Ya tienes una cita que se cruza con ese horario. Las citas duran 1 hora, o hasta que se concluyen; elige otra hora."
       );
     }
     cerrar();
@@ -221,7 +229,7 @@ function ClientPlanContenido() {
     setErrorModal("");
     setErrorCarga("");
     try {
-      await descargarDietaPdf(dias, { cliente: `${cliente.nombre} ${cliente.apellido}`.trim(), fecha: fechaTxt, recomendaciones });
+      await descargarDietaPdf(dias, { cliente: `${cliente.nombre} ${cliente.apellido}`.trim(), fecha: fechaTxt, recomendaciones, progreso: progresoPdf(inicio, actual), nutriologo: await cargarFirma(supabase) });
     } catch {
       const msg = "No se pudo generar el PDF. Inténtalo de nuevo.";
       setErrorModal(msg);
