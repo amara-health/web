@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { urlSitio } from "@/lib/sitio";
 
 // Solo para código de servidor. Manda a un paciente el correo (de Supabase) con el enlace para crear su contraseña.
 // Usa flujo "implicit" para que el enlace funcione en el navegador del paciente aunque el correo se haya pedido desde el servidor.
@@ -7,7 +8,7 @@ export async function enviarCorreoAcceso(correo: string, origen: string): Promis
   const publico = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false, flowType: "implicit" },
   });
-  const { error } = await publico.auth.resetPasswordForEmail(correo, { redirectTo: `${origen}/restablecer-contrasena` });
+  const { error } = await publico.auth.resetPasswordForEmail(correo, { redirectTo: `${urlSitio(origen)}/restablecer-contrasena` });
   if (!error) return { ok: true };
   console.error("No se pudo enviar el correo de acceso:", error.status, error.message);
   return { ok: false, limite: error.status === 429 || /rate|limit/i.test(error.message) };

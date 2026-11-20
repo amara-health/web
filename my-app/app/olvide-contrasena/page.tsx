@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { urlSitio } from "@/lib/sitio";
 
 const inputClase =
   "w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base text-stone-900 placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20";
@@ -28,7 +29,7 @@ export default function OlvideContrasena() {
     if (espera > 0) return;
     setEnviando(true);
     setError("");
-    const { error: err } = await supabase.auth.resetPasswordForEmail(correo.trim().toLowerCase(), { redirectTo: `${window.location.origin}/restablecer-contrasena` });
+    const { error: err } = await supabase.auth.resetPasswordForEmail(correo.trim().toLowerCase(), { redirectTo: `${urlSitio(window.location.origin)}/restablecer-contrasena` });
     setEnviando(false);
     // Solo se avisa de fallas que no dependen de la cuenta (por ejemplo, demasiados intentos o sin conexión).
     if (err && (err.status === 429 || /rate|limit|fetch|network/i.test(err.message))) {
