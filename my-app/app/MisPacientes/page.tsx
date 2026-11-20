@@ -191,7 +191,26 @@ export default function MisPacientes() {
                       <span className="block font-semibold">{nombreCompleto(c)}</span>
                       <span className="text-sm text-stone-500">{c.correo}</span>
                     </span>
-                    {c.estatus === "nuevo" && <span className="rounded-full bg-orange-500/15 px-3 py-1 text-xs font-semibold text-stone-900">Paciente nuevo</span>}
+                    <span className="group/estatus relative shrink-0">
+                      {c.estatus === "nuevo" ? (
+                        <span className="rounded-full bg-orange-500/15 px-3 py-1 text-xs font-semibold text-stone-900">Paciente nuevo</span>
+                      ) : (
+                        <span className="rounded-full bg-emerald-600/15 px-3 py-1 text-xs font-semibold text-stone-900">Paciente activo</span>
+                      )}
+                      <span role="tooltip" className="pointer-events-none invisible absolute right-0 top-full z-20 mt-2 w-64 rounded-xl bg-stone-900 p-3 text-left text-xs font-normal leading-relaxed text-white opacity-0 shadow-lg transition group-hover/estatus:visible group-hover/estatus:opacity-100">
+                        {c.estatus === "nuevo" ? (
+                          <>
+                            <span className="block font-semibold">Paciente nuevo</span>
+                            Su alta aún no está completa: todavía no tiene sus medidas de inicio. Se vuelve paciente activo al registrar sus medidas en Progreso.
+                          </>
+                        ) : (
+                          <>
+                            <span className="block font-semibold">Paciente activo</span>
+                            Ya completó su alta: tiene sus medidas de inicio registradas y puedes darle seguimiento, citas y dietas.
+                          </>
+                        )}
+                      </span>
+                    </span>
                   </button>
                 </li>
               ))}
