@@ -128,7 +128,7 @@ export default function Start() {
           <div aria-hidden className="pointer-events-none absolute bottom-4 right-1/3 -z-10 h-20 w-20 rotate-12 rounded-3xl bg-orange-500/10" />
           <div>
             <h1 className="text-4xl font-semibold leading-tight md:text-5xl">
-              Tu plan de alimentación, siempre contigo. prueba.
+              Tu plan de alimentación, siempre contigo.
             </h1>
             <p className="mt-5 max-w-md text-stone-500">
               Consulta la dieta de la semana, tus próximas citas y cómo van tus avances, desde tu celular o tu computadora.
