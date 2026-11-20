@@ -179,8 +179,6 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     const MORADO_OSCURO: [number, number, number] = [76, 29, 149];
     const MORADO_CLARO: [number, number, number] = [245, 243, 255];
     const LINEA_M: [number, number, number] = [221, 214, 254];
-    const BUENO: [number, number, number] = [4, 120, 87];
-    const MALO: [number, number, number] = [185, 28, 28];
     const num = (v: number) => v.toLocaleString("es-MX", { maximumFractionDigits: 1 });
     const { metricas, seguimiento } = info.progreso;
     const filas = seguimiento ? metricas : [];
@@ -195,14 +193,12 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
         head: [...cabeza("Tu progreso: última visita y hoy", 4), ["Medida", "Última visita", "Actual", "Cambio"].map((t, i) => ({ content: t, styles: { halign: i ? ("center" as const) : ("left" as const), fontStyle: "bold" as const, fillColor: MORADO_CLARO, textColor: MORADO_OSCURO } }))],
         body: filas.map((m) => {
           const unidad = m.u ? ` ${m.u}` : "";
-          const gris = [100, 100, 100] as [number, number, number];
           const dif = m.prev != null && m.act != null ? Math.round((m.act - m.prev) * 10) / 10 : null;
-          const mejora = dif === null || dif === 0 || m.mejor === "neutro" ? null : (m.mejor === "baja") === (dif < 0);
           return [
             { content: m.n },
             { content: m.prev == null ? "—" : `${num(m.prev)}${unidad}`, styles: { halign: "center" as const } },
             { content: m.act == null ? "—" : `${num(m.act)}${unidad}`, styles: { halign: "center" as const } },
-            { content: dif === null ? "—" : dif === 0 ? "Sin cambio" : `${dif > 0 ? "+" : "−"}${num(Math.abs(dif))}${unidad}`, styles: { halign: "center" as const, fontStyle: "bold" as const, textColor: mejora === null ? gris : mejora ? BUENO : MALO } },
+            { content: dif === null ? "—" : dif === 0 ? "Sin cambio" : `${dif > 0 ? "+" : "-"}${num(Math.abs(dif))}${unidad}`, styles: { halign: "center" as const } },
           ];
         }),
         styles: { font: "helvetica", fontSize: 9, cellPadding: { top: 4, right: 8, bottom: 4, left: 8 }, valign: "middle", lineColor: LINEA_M, lineWidth: { top: 0, right: 0.4, bottom: 0.4, left: 0.4 }, textColor: [30, 30, 30] },
