@@ -51,6 +51,7 @@ function CitaContenido() {
   const [paciente, setPaciente] = useState<Paciente | null>(null);
   const [inicio, setInicio] = useState<Medidas | null>(null);
   const [actual, setActual] = useState<Medidas | null>(null);
+  const [previa, setPrevia] = useState<Medidas | null>(null); // registro anterior al actual (última visita)
   const [verDatos, setVerDatos] = useState(false);
   const [verCalculo, setVerCalculo] = useState(false);
   const [verProceso, setVerProceso] = useState(false);
@@ -117,6 +118,7 @@ function CitaContenido() {
     const filas = (m.data ?? []) as unknown as Medidas[];
     setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
     setActual(filas.find((x) => x.tipo === "actual") ?? null);
+    setPrevia(filas.length > 1 ? filas[1] : null); // filas va de la más reciente a la más antigua
     const baseCarga = filas.find((x) => x.tipo === "actual") ?? filas.find((x) => x.tipo === "inicio") ?? null;
     setMedForm(Object.fromEntries(CAMPOS_MEDIDAS.map(([k]) => [k, baseCarga?.[k] == null ? "" : String(baseCarga[k])])));
     setPaciente(p.data as Paciente);
@@ -236,7 +238,7 @@ function CitaContenido() {
     const { data, error: err } = await supabase.from("medidas").insert({ cliente_id: paciente.id, tipo: inicio ? "actual" : "inicio", cita_id: id, ...fila }).select(`tipo, ${COLUMNAS_MEDIDAS}`).single();
     setGuardando(false);
     if (err || !data) return setError("No se pudo guardar la información. Inténtalo de nuevo.");
-    if (inicio) setActual(data as unknown as Medidas);
+    if (inicio) { setPrevia(actual ?? inicio); setActual(data as unknown as Medidas); }
     else setInicio(data as unknown as Medidas);
     setMsgMotivo("");
     setMsgMedidas("Datos actualizados.");
@@ -334,7 +336,7 @@ function CitaContenido() {
     setGenerandoPdf(true);
     setError("");
     try {
-      await descargarDietaPdf(dietaGen.dias, { cliente: `${paciente.nombre} ${paciente.apellido}`.trim(), fecha: dietaGuardada.fecha, recomendaciones: recomendaciones(), meta: dietaGen.meta, progreso: progresoPdf(inicio, actual), nutriologo: await cargarFirma(supabase) });
+      await descargarDietaPdf(dietaGen.dias, { cliente: `${paciente.nombre} ${paciente.apellido}`.trim(), fecha: dietaGuardada.fecha, recomendaciones: recomendaciones(), meta: dietaGen.meta, progreso: progresoPdf(inicio, actual, previa), nutriologo: await cargarFirma(supabase) });
     } catch {
       setError("No se pudo generar el PDF. Inténtalo de nuevo.");
     } finally {

@@ -17,6 +17,6 @@ export async function cargarFirma(supabase: SupabaseClient): Promise<{ nombre: s
 }
 
 // Progreso para el PDF: cambio entre las medidas de inicio y las más recientes. Sin medidas de seguimiento, solo se avisa.
-export function progresoPdf(inicio: Medidas | null, actual: Medidas | null) {
-  return { metricas: inicio && actual ? construirMetricasPdf(inicio, actual) : [], seguimiento: !!(inicio && actual) };
+export function progresoPdf(inicio: Medidas | null, actual: Medidas | null, previa: Medidas | null = null) {
+  return { metricas: inicio && actual ? construirMetricasPdf(inicio, actual, previa) : [], seguimiento: !!(inicio && actual) };
 }

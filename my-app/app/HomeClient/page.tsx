@@ -141,6 +141,7 @@ export default function HomeClient() {
   const [motivo, setMotivo] = useState("");
   const [inicio, setInicio] = useState<Medidas | null>(null);
   const [actual, setActual] = useState<Medidas | null>(null);
+  const [previa, setPrevia] = useState<Medidas | null>(null); // registro anterior al actual (última visita)
 
   async function cerrarSesion() {
     await supabase.auth.signOut();
@@ -189,6 +190,7 @@ export default function HomeClient() {
       const filas = (m.data ?? []) as unknown as Medidas[];
       setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
       setActual(filas.find((x) => x.tipo === "actual") ?? null);
+      setPrevia(filas.length > 1 ? filas[1] : null); // filas va de la más reciente a la más antigua
       setCargando(false);
     })();
     return () => {
@@ -201,7 +203,7 @@ export default function HomeClient() {
     setErrorPdf("");
     setBajandoPdf(d.id);
     try {
-      await descargarDietaPdf(d.dias as unknown as Record<string, ComidaDieta[]>, { cliente: nombreCompleto || nombre || "Paciente", fecha: d.fecha, recomendaciones: d.recomendaciones, progreso: progresoPdf(inicio, actual), nutriologo: await cargarFirma(supabase) });
+      await descargarDietaPdf(d.dias as unknown as Record<string, ComidaDieta[]>, { cliente: nombreCompleto || nombre || "Paciente", fecha: d.fecha, recomendaciones: d.recomendaciones, progreso: progresoPdf(inicio, actual, previa), nutriologo: await cargarFirma(supabase) });
     } catch {
       setErrorPdf("No pudimos generar el PDF. Inténtalo de nuevo.");
     }

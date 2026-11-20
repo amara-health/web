@@ -68,10 +68,11 @@ export function construirMetricas(inicio?: Medidas | null, actual?: Medidas | nu
 }
 
 // Para el PDF: todas las medidas numéricas registradas (no solo el resumen de las gráficas).
-export type MetricaPdf = { n: string; u: string; ini: number | null; act: number | null; mejor: "baja" | "sube" | "neutro" };
+export type MetricaPdf = { n: string; u: string; ini: number | null; prev: number | null; act: number | null; mejor: "baja" | "sube" | "neutro" };
 const SUBE_PDF = new Set(["masa_muscular_kg", "masa_muscular_pct", "agua_pct"]);
 const NEUTRO_PDF = new Set(["talla", "circ_muneca", "cmb", "c_pierna", "c_pantorrilla"]);
-export function construirMetricasPdf(inicio?: Medidas | null, actual?: Medidas | null): MetricaPdf[] {
+// Tres momentos: inicio (primer registro del paciente), última visita (el registro anterior al actual) y actual (el más reciente).
+export function construirMetricasPdf(inicio?: Medidas | null, actual?: Medidas | null, previa?: Medidas | null): MetricaPdf[] {
   if (!inicio && !actual) return [];
   const num = (m: Medidas | null | undefined, k: string) => {
     const v = m?.[k];
@@ -80,14 +81,16 @@ export function construirMetricasPdf(inicio?: Medidas | null, actual?: Medidas |
   const campos = CAMPOS_MEDIDAS.filter(([k]) => k !== "complexion");
   const repetidos = new Set(campos.map(([, n]) => n).filter((n, i, a) => a.indexOf(n) !== i));
   return campos.flatMap(([k, n, u]) => {
-    // Si la medida solo se registró en un momento, se usa ese valor en ambas columnas (cambio = 0) en lugar de dejar rayas.
+    // Si una medida falta en algún momento, se usa el valor más cercano que sí exista (cambio = 0) en lugar de dejar rayas.
     const i0 = num(inicio, k);
+    const p0 = num(previa, k);
     const a0 = num(actual, k);
-    if (i0 == null && a0 == null) return [];
-    const ini = i0 ?? a0;
-    const act = a0 ?? i0;
+    if (i0 == null && p0 == null && a0 == null) return [];
+    const ini = i0 ?? p0 ?? a0;
+    const act = a0 ?? p0 ?? i0;
+    const prev = p0 ?? i0 ?? a0;
     const nombre = repetidos.has(n) && u ? `${n} (${u})` : n;
-    return [{ n: nombre, u, ini, act, mejor: SUBE_PDF.has(k) ? ("sube" as const) : NEUTRO_PDF.has(k) ? ("neutro" as const) : ("baja" as const) }];
+    return [{ n: nombre, u, ini, prev, act, mejor: SUBE_PDF.has(k) ? ("sube" as const) : NEUTRO_PDF.has(k) ? ("neutro" as const) : ("baja" as const) }];
   });
 }
 

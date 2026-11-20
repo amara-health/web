@@ -81,6 +81,7 @@ function ClientPlanContenido() {
   const [dietas, setDietas] = useState<Dieta[]>([]);
   const [inicio, setInicio] = useState<Medidas | null>(null);
   const [actual, setActual] = useState<Medidas | null>(null);
+  const [previa, setPrevia] = useState<Medidas | null>(null); // registro anterior al actual (última visita)
 
   const [modal, setModal] = useState<Modal>(null);
   const [aviso, setAviso] = useState("");
@@ -117,6 +118,7 @@ function ClientPlanContenido() {
     const filas = (m.data ?? []) as unknown as Medidas[];
     setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
     setActual(filas.find((x) => x.tipo === "actual") ?? null); // la más reciente (orden descendente)
+    setPrevia(filas.length > 1 ? filas[1] : null); // filas va de la más reciente a la más antigua
     setCargando(false);
   }, [supabase, id]);
 
@@ -229,7 +231,7 @@ function ClientPlanContenido() {
     setErrorModal("");
     setErrorCarga("");
     try {
-      await descargarDietaPdf(dias, { cliente: `${cliente.nombre} ${cliente.apellido}`.trim(), fecha: fechaTxt, recomendaciones, progreso: progresoPdf(inicio, actual), nutriologo: await cargarFirma(supabase) });
+      await descargarDietaPdf(dias, { cliente: `${cliente.nombre} ${cliente.apellido}`.trim(), fecha: fechaTxt, recomendaciones, progreso: progresoPdf(inicio, actual, previa), nutriologo: await cargarFirma(supabase) });
     } catch {
       const msg = "No se pudo generar el PDF. Inténtalo de nuevo.";
       setErrorModal(msg);
