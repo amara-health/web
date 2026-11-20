@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { analisisDe, estructuradosDe, slug } from "@/lib/historia";
+import { descifrarFila, edadDe } from "@/lib/pacientesCifrado";
 import { revisarAlergias } from "@/lib/alergias";
 import { ACTIVIDADES, MACROS_POR_OBJETIVO, OBJETIVOS, KCAL_MAX, KCAL_MIN, calcularKcal, gramosDe, macrosValidos, type ActividadId, type Macros, type ObjetivoId } from "@/lib/calorias";
 import { DIAS_DIETA, MOMENTOS_CON_PLATILLO, alcanceValido, detalleDe, limpiarRecomendaciones, momentosDe, type ComidaDieta, type DietaGen, type Totales } from "@/lib/dieta";
@@ -69,12 +70,21 @@ export async function POST(req: Request) {
   if (!macrosValidos(macros)) return responder({ error: "El reparto de macronutrientes debe sumar 100 %, con cada uno entre 5 y 70 %." }, 400);
 
   // Con RLS solo se encuentra al paciente si pertenece a este nutriólogo.
-  const { data: c } = await supabase
-    .from("clientes_v")
-    .select("id, genero, edad, motivo_consulta, historia")
+  const { data: cifrada } = await supabase
+    .from("clientes")
+    .select("id, genero, fecha_nacimiento, motivo_consulta, historia")
     .eq("id", clienteId)
     .maybeSingle();
-  if (!c) return responder({ error: "Paciente no encontrado" }, 404);
+  if (!cifrada) return responder({ error: "Paciente no encontrado" }, 404);
+  // Los datos personales se guardan cifrados; solo se descifran aquí, en el servidor, y al modelo solo llega lo clínico (sin nombre, teléfono ni domicilio).
+  let c: { id: string; genero: string; edad: number | null; motivo_consulta: string; historia: Record<string, unknown> | null };
+  try {
+    const plano = descifrarFila(cifrada as { id: string; genero: string; fecha_nacimiento: string; motivo_consulta: string; historia: Record<string, unknown> | null });
+    c = { id: plano.id, genero: plano.genero, edad: edadDe(plano.fecha_nacimiento), motivo_consulta: plano.motivo_consulta, historia: plano.historia };
+  } catch (e) {
+    console.error("Dietas: no se pudo descifrar la ficha:", e instanceof Error ? e.message : e);
+    return responder({ error: "No se pudo leer la ficha del paciente. Avisa al administrador." }, 500);
+  }
 
   // Medidas: la más reciente y la de inicio, para ver el avance del paciente.
   const { data: filasMed } = await supabase

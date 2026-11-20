@@ -3,6 +3,7 @@
 import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { cargarPaciente, guardarPaciente, cargarPacientes } from "@/lib/pacientes";
 import Ventana from "@/components/Ventana";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
@@ -99,17 +100,14 @@ function ClientPlanContenido() {
 
   const cargar = useCallback(async () => {
     const [c, d, m, ci] = await Promise.all([
-      supabase
-        .from("clientes_v")
-        .select("id, nombre, apellido, correo, telefono, fecha_nacimiento, genero, estado_civil, motivo_consulta, estatus, edad, colonia, municipio, codigo_postal, historia")
-        .eq("id", id)
-        .maybeSingle(),
+      // Los datos personales están cifrados: los descifra el servidor.
+      cargarPaciente(id).then((data) => ({ data, error: null as unknown })).catch((error) => ({ data: null, error })),
       supabase.from("dietas").select("id, nombre, estado, asignada_en, reemplazada_en, kcal, objetivo").eq("cliente_id", id).order("asignada_en", { ascending: false }),
       supabase.from("medidas").select(`tipo, ${COLUMNAS_MEDIDAS}`).eq("cliente_id", id).order("created_at", { ascending: false }),
       supabase.from("citas").select("id, fecha_hora, estado, pago_estado, monto, satisfaccion, satisfaccion_comentario, motivo_cancelacion").eq("cliente_id", id).order("fecha_hora", { ascending: false }),
     ]);
     if (c.error || d.error || m.error || ci.error) setErrorCarga("No pudimos cargar la información del paciente. Recarga la página.");
-    setCliente(c.data as Cliente | null);
+    setCliente(c.data as unknown as Cliente | null);
     setDietas((d.data ?? []) as Dieta[]);
     setCitasHist((ci.data ?? []) as CitaHist[]);
     const mc = await supabase.from("medidas").select(COLUMNAS_MEDIDAS_CITA).eq("cliente_id", id).not("cita_id", "is", null).order("created_at", { ascending: true });
@@ -176,9 +174,9 @@ function ClientPlanContenido() {
     const { alergias_alimentarias: _viejo, ...resto } = (cliente.historia ?? {}) as Record<string, unknown>;
     void _viejo;
     const historia = { ...resto, condiciones: saludCond, alergias: saludAlerg, intolerancias: saludIntol };
-    const { error } = await supabase.from("clientes").update({ ...nuevos, historia }).eq("id", id);
+    const errGuardar = await guardarPaciente(id, { ...nuevos, historia });
     setGuardando(false);
-    if (error) return setMsgInfo("No se pudieron guardar los datos. Inténtalo de nuevo.");
+    if (errGuardar) return setMsgInfo(errGuardar);
     await cargar();
     cerrar();
     setAviso("Datos guardados");
@@ -202,7 +200,7 @@ function ClientPlanContenido() {
       // 23P01 = la base de datos detectó que la cita se traslapa con otra del mismo nutriólogo: se busca con quién para decírselo.
       const desde = new Date(cuando.getTime() - 3600_000).toISOString();
       const hasta = new Date(cuando.getTime() + 3600_000).toISOString();
-      const { data: otras } = await supabase.from("citas").select("fecha_hora, estado, concluida_en, clientes(nombre, apellido)").neq("estado", "cancelada").gt("fecha_hora", desde).lt("fecha_hora", hasta);
+      const { data: otras } = await supabase.from("citas").select("fecha_hora, estado, concluida_en, cliente_id").neq("estado", "cancelada").gt("fecha_hora", desde).lt("fecha_hora", hasta);
       // Una cita concluida antes de tiempo solo ocupa hasta su hora de término (igual que la regla de la base de datos).
       const finDe = (c: { fecha_hora: string; estado: string; concluida_en: string | null }) => {
         const ini = new Date(c.fecha_hora).getTime();
@@ -210,8 +208,9 @@ function ClientPlanContenido() {
         return Math.max(Math.min(new Date(c.concluida_en).getTime(), ini + 3600_000), ini + 60_000);
       };
       const nueva = cuando.getTime();
-      const o = (otras as unknown as { fecha_hora: string; estado: string; concluida_en: string | null; clientes: { nombre: string; apellido: string } | null }[] | null)?.find((c) => new Date(c.fecha_hora).getTime() < nueva + 3600_000 && finDe(c) > nueva);
-      const quien = o?.clientes ? `${o.clientes.nombre} ${o.clientes.apellido}`.trim() : "";
+      const o = (otras as unknown as { fecha_hora: string; estado: string; concluida_en: string | null; cliente_id: string }[] | null)?.find((c) => new Date(c.fecha_hora).getTime() < nueva + 3600_000 && finDe(c) > nueva);
+      const otro = o ? await cargarPaciente(o.cliente_id).catch(() => null) : null;
+      const quien = otro ? `${otro.nombre} ${otro.apellido}`.trim() : "";
       const hora = o ? new Date(o.fecha_hora).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }) : "";
       return setErrorModal(
         quien
@@ -260,7 +259,7 @@ function ClientPlanContenido() {
     setErrorModal("");
     // El motivo de consulta se actualiza solo si cambió.
     if (motivo !== cliente?.motivo_consulta) {
-      const { error: errMotivo } = await supabase.from("clientes").update({ motivo_consulta: motivo }).eq("id", id);
+      const errMotivo = await guardarPaciente(id, { motivo_consulta: motivo });
       if (errMotivo) {
         setGuardando(false);
         return setErrorModal("No se pudo guardar el motivo de consulta. Inténtalo de nuevo.");

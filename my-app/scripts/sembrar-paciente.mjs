@@ -3,6 +3,8 @@
 //   node --env-file=.env.local scripts/sembrar-paciente.mjs correo-del-nutriologo@ejemplo.com
 // Requiere NEXT_PUBLIC_SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en .env.local. Se puede correr varias veces con --otro para crear más de uno.
 import { createClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
+import { cifrarCampos, huellaCorreo } from "./cifrado-datos.mjs";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const llave = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -24,7 +26,7 @@ const contrasena = "Prueba2026Amara";
 // 1) Cuenta de acceso del paciente (queda con contraseña temporal, como un alta real).
 const { data: creado, error: eCuenta } = await admin.auth.admin.createUser({
   email: correo, password: contrasena, email_confirm: true,
-  user_metadata: { rol: "cliente", nombre: "Mariana" },
+  user_metadata: { rol: "cliente" },
 });
 if (eCuenta || !creado?.user) { console.error("No se pudo crear la cuenta:", eCuenta?.message); process.exit(1); }
 const userId = creado.user.id;
@@ -63,13 +65,15 @@ historia.analisis = [
 ];
 
 // 3) Ficha del cliente.
+const clienteId = randomUUID();
 const { data: cliente, error: eCliente } = await admin.from("clientes").insert({
-  nutriologo_id: nutri.id, user_id: userId,
-  nombre: "Mariana", apellido: "Ortega Salinas", fecha_nacimiento: "1991-03-14", genero: "Femenino",
-  colonia: "Jardines del Valle", municipio: "Zapopan", codigo_postal: "45138", telefono: "3312345678",
-  correo, estado_civil: "Casado/a",
-  motivo_consulta: "Quiere bajar de peso después de su segundo embarazo y mejorar sus niveles de energía.",
-  historia,
+  id: clienteId, nutriologo_id: nutri.id, user_id: userId, genero: "Femenino", estado_civil: "Casado/a", correo_hash: huellaCorreo(correo),
+  ...cifrarCampos(clienteId, {
+    nombre: "Mariana", apellido: "Ortega Salinas", fecha_nacimiento: "1991-03-14",
+    colonia: "Jardines del Valle", municipio: "Zapopan", codigo_postal: "45138", telefono: "3312345678", correo,
+    motivo_consulta: "Quiere bajar de peso después de su segundo embarazo y mejorar sus niveles de energía.",
+    historia,
+  }),
 }).select("id").single();
 if (eCliente || !cliente) {
   console.error("No se pudo guardar la ficha:", eCliente?.message);

@@ -4,6 +4,7 @@
 //   node --experimental-websocket --env-file=.env.local scripts/sembrar-dieta.mjs correo-del-nutriologo@ejemplo.com [correo-del-cliente]
 // Si no indicas el cliente, se usa el más reciente de ese nutriólogo. Si ya tenía dieta, la actual pasa a "anterior".
 import { createClient } from "@supabase/supabase-js";
+import { huellaCorreo } from "./cifrado-datos.mjs";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const llave = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -17,8 +18,8 @@ const admin = createClient(url, llave, { auth: { persistSession: false, autoRefr
 const { data: nutri } = await admin.from("perfiles").select("id, rol, nombre, apellido").eq("correo", correoNutri).maybeSingle();
 if (!nutri || nutri.rol !== "nutriologo") { console.error(`No encontré un nutriólogo con el correo ${correoNutri}.`); process.exit(1); }
 
-let consulta = admin.from("clientes").select("id, nombre, apellido").eq("nutriologo_id", nutri.id);
-consulta = correoCliente ? consulta.ilike("correo", correoCliente) : consulta.order("created_at", { ascending: false });
+let consulta = admin.from("clientes").select("id").eq("nutriologo_id", nutri.id);
+consulta = correoCliente ? consulta.eq("correo_hash", huellaCorreo(correoCliente)) : consulta.order("created_at", { ascending: false });
 const { data: clientes } = await consulta.limit(1);
 const cliente = clientes?.[0];
 if (!cliente) { console.error("No encontré al cliente."); process.exit(1); }
@@ -104,4 +105,4 @@ const { error } = await admin.from("dietas").insert({
 });
 if (error) { console.error("No se pudo guardar la dieta:", error.message); process.exit(1); }
 
-console.log(`\nDieta asignada a ${cliente.nombre} ${cliente.apellido ?? ""}.`.trim() + "\nAbre su ficha como nutriólogo para verla y descargar el PDF, o entra como cliente para ver cómo la ve.\n");
+console.log("\nDieta asignada al paciente de prueba." + "\nAbre su ficha como nutriólogo para verla y descargar el PDF, o entra como cliente para ver cómo la ve.\n");

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { cargarPacientes } from "@/lib/pacientes";
 
 type Paciente = { id: string; nombre: string; apellido: string; correo: string; estatus: string };
 type Acceso = { debe: boolean; vigente: boolean; vence: string | null };
@@ -120,10 +121,18 @@ export default function MisPacientes() {
     let activo = true;
     (async () => {
       // Las políticas de seguridad (RLS) hacen que solo lleguen los pacientes de este nutriólogo.
-      const { data, error } = await supabase.from("clientes").select("id, nombre, apellido, correo, estatus").order("created_at", { ascending: false });
+      // Los datos personales están cifrados: la lista (ordenada por alta) se arma con lo que descifra el servidor.
+      const { data, error } = await supabase.from("clientes").select("id").order("created_at", { ascending: false });
+      let lista: Paciente[] = [];
+      try {
+        const datos = await cargarPacientes();
+        lista = ((data ?? []) as { id: string }[]).flatMap((f) => (datos[f.id] ? [{ id: f.id, nombre: datos[f.id].nombre, apellido: datos[f.id].apellido, correo: datos[f.id].correo, estatus: datos[f.id].estatus }] : []));
+      } catch {
+        if (activo) setError("No pudimos cargar tus pacientes. Recarga la página para intentarlo de nuevo.");
+      }
       if (!activo) return;
       if (error) setError("No pudimos cargar tus pacientes. Recarga la página para intentarlo de nuevo.");
-      setPacientes((data ?? []) as Paciente[]);
+      setPacientes(lista);
       setCargando(false);
     })();
     return () => {

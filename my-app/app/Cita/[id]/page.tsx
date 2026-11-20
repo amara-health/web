@@ -4,6 +4,7 @@ import { FormEvent, Suspense, useCallback, useEffect, useMemo, useRef, useState 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { cargarPaciente, guardarPaciente } from "@/lib/pacientes";
 import QrCobro from "@/components/QrCobro";
 import { CAMPOS_MEDIDAS, COLUMNAS_MEDIDAS, COLUMNAS_OBLIGATORIAS, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
 import { CamposMedidas } from "@/components/CamposMedidas";
@@ -103,8 +104,9 @@ function CitaContenido() {
       const { data } = await supabase.from("perfiles").select("link_cobro").eq("id", user.id).maybeSingle();
       setLinkCobro(typeof data?.link_cobro === "string" ? data.link_cobro : null);
     });
+    // Los datos personales están cifrados: los descifra el servidor.
     const [p, m] = await Promise.all([
-      supabase.from("clientes_v").select("id, nombre, apellido, genero, edad, motivo_consulta, historia").eq("id", fila.cliente_id).maybeSingle(),
+      cargarPaciente(fila.cliente_id).then((data) => ({ data, error: null as unknown })).catch((error) => ({ data: null, error })),
       supabase.from("medidas").select(`tipo, ${COLUMNAS_MEDIDAS}`).eq("cliente_id", fila.cliente_id).order("created_at", { ascending: false }),
     ]);
     if (p.error || m.error || !p.data) {
@@ -123,8 +125,8 @@ function CitaContenido() {
       const { error } = await supabase.from("citas").update({ estado: "en_proceso" }).eq("id", id);
       if (error?.code === "23505") {
         // Solo se permite una cita en proceso a la vez.
-        const { data: otra } = await supabase.from("citas").select("clientes(nombre, apellido)").eq("estado", "en_proceso").neq("id", id).limit(1).maybeSingle();
-        const cl = (otra as unknown as { clientes: { nombre: string; apellido: string } | null } | null)?.clientes;
+        const { data: otra } = await supabase.from("citas").select("cliente_id").eq("estado", "en_proceso").neq("id", id).limit(1).maybeSingle();
+        const cl = otra?.cliente_id ? await cargarPaciente(String(otra.cliente_id)).catch(() => null) : null;
         setErrorCarga(`Ya tienes una cita en proceso${cl ? ` con ${`${cl.nombre} ${cl.apellido}`.trim()}` : ""}. Concluye esa cita antes de iniciar otra.`);
         return setCargando(false);
       }
@@ -214,9 +216,9 @@ function CitaContenido() {
     if (motivo === paciente.motivo_consulta) return setMsgMotivo("Aún no has hecho ningún cambio.");
     setGuardando(true);
     setMsgMotivo("");
-    const { error: err } = await supabase.from("clientes").update({ motivo_consulta: motivo }).eq("id", paciente.id);
+    const errMotivo = await guardarPaciente(paciente.id, { motivo_consulta: motivo });
     setGuardando(false);
-    if (err) return setMsgMotivo("No se pudo guardar el motivo. Inténtalo de nuevo.");
+    if (errMotivo) return setMsgMotivo("No se pudo guardar el motivo. Inténtalo de nuevo.");
     setPaciente({ ...paciente, motivo_consulta: motivo });
     setMsgMotivo("Motivo guardado.");
   }

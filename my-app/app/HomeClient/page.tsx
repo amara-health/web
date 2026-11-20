@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { cargarPacientes } from "@/lib/pacientes";
 import Ventana from "@/components/Ventana";
 import { CalificarCita, EstrellasLectura } from "@/components/Estrellas";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
@@ -155,7 +156,8 @@ export default function HomeClient() {
     (async () => {
       // Las políticas de seguridad (RLS) hacen que solo lleguen los datos de este paciente.
       const [c, d, ci, m, n] = await Promise.all([
-        supabase.from("clientes_v").select("nombre, apellido, motivo_consulta").maybeSingle(),
+        // Los datos personales están cifrados: el servidor devuelve solo los del propio paciente.
+        cargarPacientes().then((r) => ({ data: Object.values(r)[0] ?? null, error: null as unknown })).catch((error) => ({ data: null, error })),
         supabase.from("dietas").select("id, nombre, estado, asignada_en, reemplazada_en, kcal, nutriologo_nombre, contenido").order("asignada_en", { ascending: false }),
         supabase.from("citas").select("id, fecha_hora, estado, pago_estado, monto, pago_metodo, satisfaccion, satisfaccion_comentario").order("fecha_hora"),
         supabase.from("medidas").select(`tipo, ${COLUMNAS_MEDIDAS}`).order("created_at", { ascending: false }),

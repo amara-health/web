@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generarContrasena, HORAS_DE_VIGENCIA } from "@/lib/contrasena";
 import { cifrar } from "@/lib/cifrado";
+import { cifrarCampos, cifrarValor, huellaCorreo } from "@/lib/pacientesCifrado";
 import { randomUUID } from "node:crypto";
 import { enviarCorreoAcceso, origenDe } from "@/lib/correoAcceso";
 import { CONDICIONES, MAX_PDF_BYTES, MAX_PDF_TOTAL, limpiarAnalisis, limpiarFrecuencia, limpiarLista, type Analisis } from "@/lib/historia";
@@ -46,6 +47,17 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "El teléfono debe tener 10 dígitos." }, { status: 400 });
   }
 
+  const fechaNac = String(datos.fecha_de_nacimiento).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaNac) || Number.isNaN(new Date(`${fechaNac}T00:00:00Z`).getTime()) || fechaNac > new Date().toISOString().slice(0, 10)) {
+    return NextResponse.json({ error: "La fecha de nacimiento no es válida." }, { status: 400 });
+  }
+
+  // Los datos personales del paciente se guardan cifrados. Se comprueba antes de crear nada que la clave esté configurada.
+  try { huellaCorreo(correo); } catch {
+    console.error("Alta de paciente: falta o es inválida la variable DATOS_CLAVE");
+    return NextResponse.json({ error: "El cifrado de datos no está configurado. Avisa al administrador." }, { status: 500 });
+  }
+
   const codigoPostal = String(datos.codigo_postal).trim();
   if (!/^\d{5}$/.test(codigoPostal)) {
     return NextResponse.json({ error: "El código postal debe tener 5 dígitos." }, { status: 400 });
@@ -75,7 +87,7 @@ export async function POST(req: Request) {
     email: correo,
     password: contrasena,
     email_confirm: true,
-    user_metadata: { rol: "cliente", nombre: String(datos.nombre_del_paciente).trim() },
+    user_metadata: { rol: "cliente" }, // el nombre del paciente NO va aquí: se guarda cifrado en su ficha
   });
   if (errCuenta || !creado?.user) {
     console.error("Alta de paciente: no se pudo crear la cuenta:", errCuenta?.message);
@@ -121,23 +133,29 @@ export async function POST(req: Request) {
   if (alergias.length) historia.alergias = alergias;
   if (intolerancias.length) historia.intolerancias = intolerancias;
 
+  // La ficha se guarda con los datos personales cifrados (cada valor ligado a este paciente y a su columna).
+  const clienteId = randomUUID();
   const { data: cliente, error: errCliente } = await supabase
     .from("clientes")
     .insert({
+      id: clienteId,
       nutriologo_id: user.id,
       user_id: creado.user.id,
-      nombre: String(datos.nombre_del_paciente).trim(),
-      apellido: String(datos.apellido_del_paciente).trim(),
-      fecha_nacimiento: datos.fecha_de_nacimiento,
       genero: String(datos.genero).trim(),
-      colonia: String(datos.colonia).trim(),
-      municipio: String(datos.municipio).trim(),
-      codigo_postal: codigoPostal,
-      telefono,
-      correo,
       estado_civil: String(datos.estado_civil).trim(),
-      motivo_consulta: String(datos.motivo_de_consulta).trim(),
-      historia,
+      correo_hash: huellaCorreo(correo),
+      ...cifrarCampos(clienteId, {
+        nombre: String(datos.nombre_del_paciente).trim(),
+        apellido: String(datos.apellido_del_paciente).trim(),
+        fecha_nacimiento: fechaNac,
+        colonia: String(datos.colonia).trim(),
+        municipio: String(datos.municipio).trim(),
+        codigo_postal: codigoPostal,
+        telefono,
+        correo,
+        motivo_consulta: String(datos.motivo_de_consulta).trim(),
+        historia,
+      }),
     })
     .select("id")
     .single();
@@ -165,7 +183,7 @@ export async function POST(req: Request) {
       analisis[i] = { ...analisis[i], archivo: ruta, archivo_nombre: (pdfs.get(i)?.name ?? "analisis.pdf").replace(/[^\w .()-]/g, "_").slice(0, 120) || "analisis.pdf" };
     }
     if (!falla) {
-      const { error: errHist } = await admin.from("clientes").update({ historia: { ...historia, analisis } }).eq("id", cliente.id);
+      const { error: errHist } = await admin.from("clientes").update({ historia: cifrarValor({ ...historia, analisis }, cliente.id, "historia") }).eq("id", cliente.id);
       if (errHist) { console.error("Alta de paciente: no se pudo guardar la ruta de los PDF:", errHist.message); falla = true; }
     }
     if (falla) {

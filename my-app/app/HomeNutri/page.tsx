@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { cargarPacientes, type DatosPaciente } from "@/lib/pacientes";
 import Ventana from "@/components/Ventana";
 
 const FRASES = [
@@ -87,16 +88,24 @@ export default function HomeNutri() {
       const [p, c, ci] = await Promise.all([
         supabase.from("perfiles").select("nombre, apellido, celular, correo, link_cobro").eq("id", user.id).maybeSingle(),
         supabase.from("clientes").select("id", { count: "exact", head: true }),
-        supabase.from("citas").select("id, cliente_id, fecha_hora, estado, monto, pago_estado, pago_metodo, motivo_cancelacion, clientes(nombre, apellido, telefono)").order("fecha_hora"),
+        supabase.from("citas").select("id, cliente_id, fecha_hora, estado, monto, pago_estado, pago_metodo, motivo_cancelacion").order("fecha_hora"),
       ]);
       if (!activo) return;
       if (p.error || c.error || ci.error) setError("No pudimos cargar tus datos. Recarga la página para intentarlo de nuevo.");
+      // Los datos personales están cifrados: se piden al servidor, que los descifra solo para este nutriólogo.
+      let pac: Record<string, DatosPaciente> = {};
+      try {
+        pac = await cargarPacientes([...new Set(((ci.data ?? []) as { cliente_id: string }[]).map((x) => x.cliente_id))]);
+      } catch {
+        setError("No pudimos cargar los datos de tus pacientes. Recarga la página para intentarlo de nuevo.");
+      }
+      if (!activo) return;
       setPerfil(p.data);
       setTotalPacientes(c.count ?? 0);
       setCitas(
         ((ci.data ?? []) as unknown as FilaCita[]).map((x) => {
           const f = new Date(x.fecha_hora);
-          const cl = Array.isArray(x.clientes) ? x.clientes[0] : x.clientes;
+          const cl = pac[x.cliente_id];
           return { id: x.id, pacienteId: x.cliente_id, telefono: cl?.telefono ?? "", fechaHora: x.fecha_hora, fecha: claveDia(f), hora: hora(f), cliente: cl ? nombreCompleto(cl) : "Paciente", estado: x.estado, monto: x.monto == null ? null : Number(x.monto), pagado: x.pago_estado === "pagado", metodo: x.pago_metodo, motivoCancelacion: x.motivo_cancelacion };
         })
       );
