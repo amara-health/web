@@ -37,7 +37,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
   // Se usa la hoja actual del documento: el número que reporta autoTable se equivoca cuando la tabla empieza en una hoja agregada a mano.
   const encabezado = (_n?: number) => {
     if (menuTerminado) return;
-    const n = doc.internal.getCurrentPageInfo().pageNumber;
+    const n = (doc as unknown as { internal: { getCurrentPageInfo(): { pageNumber: number } } }).internal.getCurrentPageInfo().pageNumber;
     if (paginas.has(n)) return;
     paginas.add(n);
     doc.setPage(n);
