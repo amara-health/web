@@ -19,13 +19,13 @@ export function leerNutriologo(d: Record<string, unknown>): { error: string } | 
   const celular = String(d.celular ?? "").replace(/\D/g, "");
   const correo = String(d.correo ?? "").trim().toLowerCase();
   const escuela = String(d.escuela ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
-  const cedula = String(d.cedula ?? "").replace(/\D/g, "");
+  const cedula = String(d.cedula ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
   const carrera = String(d.carrera ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
   if (!nombre || !apellido) return { error: "Nombre y apellido son obligatorios." };
   if (celular.length !== 10) return { error: "El celular debe tener 10 dígitos." };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) return { error: "El correo electrónico no es válido." };
   if (escuela.length < 3) return { error: "Escribe el nombre de la escuela donde estudió." };
-  if (!/^\d{7,8}$/.test(cedula)) return { error: "La cédula profesional debe tener 7 u 8 dígitos." };
+  if (!/^[A-Z0-9]{5,15}$/.test(cedula)) return { error: "La cédula profesional debe ser alfanumérica (letras y números, de 5 a 15 caracteres)." };
   if (carrera.length < 3) return { error: "Escribe el nombre de la carrera que estudió." };
   return { datos: { nombre, apellido, celular, correo, escuela, cedula, carrera } };
 }

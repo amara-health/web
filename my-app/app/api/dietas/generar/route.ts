@@ -4,7 +4,7 @@ import { analisisDe, estructuradosDe, slug } from "@/lib/historia";
 import { descifrarFila, edadDe } from "@/lib/pacientesCifrado";
 import { revisarAlergias } from "@/lib/alergias";
 import { ACTIVIDADES, MACROS_POR_OBJETIVO, OBJETIVOS, KCAL_MAX, KCAL_MIN, calcularKcal, gramosDe, macrosValidos, type ActividadId, type Macros, type ObjetivoId } from "@/lib/calorias";
-import { DIAS_DIETA, MOMENTOS_CON_PLATILLO, alcanceValido, detalleDe, limpiarRecomendaciones, momentosDe, type ComidaDieta, type DietaGen, type Totales } from "@/lib/dieta";
+import { DIAS_DIETA, diasValidos, MOMENTOS_CON_PLATILLO, alcanceValido, detalleDe, limpiarRecomendaciones, momentosDe, type ComidaDieta, type DietaGen, type Totales } from "@/lib/dieta";
 import { esCompatible, TIPOS_ALIMENTACION } from "@/lib/alimentacion";
 import { claveIA, concurrenciaIA, llamarIA, modeloIA, modeloRespaldoIA, nombreVariables, type MensajeIA } from "@/lib/ia";
 
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
 
   if (!claveIA() || !MODELO) return responder({ error: "El servicio de dietas no está configurado." }, 500);
 
-  const cuerpo = (await req.json().catch(() => ({}))) as { clienteId?: string; objetivo?: string; actividad?: string; kcal?: number; nota?: string; macros?: Partial<Macros>; alcance?: unknown; alimentacion?: string; observaciones?: string; dietaAnterior?: string };
+  const cuerpo = (await req.json().catch(() => ({}))) as { clienteId?: string; objetivo?: string; actividad?: string; kcal?: number; nota?: string; macros?: Partial<Macros>; alcance?: unknown; dias?: unknown; alimentacion?: string; observaciones?: string; dietaAnterior?: string };
   const { clienteId } = cuerpo;
   if (!clienteId) return responder({ error: "Falta el paciente." }, 400);
   const objetivo = OBJETIVOS.find((o) => o.id === cuerpo.objetivo);
@@ -65,6 +65,9 @@ export async function POST(req: Request) {
   const alcance = alcanceValido(cuerpo.alcance);
   if (!alcance) return responder({ error: "Elige al menos un tiempo de comida (Desayuno, Comida o Cena) y de 0 a 3 colaciones." }, 400);
   const TIEMPOS = momentosDe(alcance);
+  // Días de la semana a generar (por omisión, todos).
+  const diasSel = cuerpo.dias === undefined ? DIAS_DIETA : diasValidos(cuerpo.dias);
+  if (!diasSel) return responder({ error: "Elige al menos un día de la semana." }, 400);
   // Reparto de macronutrientes: lo define el nutriólogo; si no llega, el sugerido para el objetivo.
   const macros: Macros = cuerpo.macros ? { p: Number(cuerpo.macros.p), c: Number(cuerpo.macros.c), g: Number(cuerpo.macros.g) } : MACROS_POR_OBJETIVO[objetivo.id as ObjetivoId];
   if (!macrosValidos(macros)) return responder({ error: "El reparto de macronutrientes debe sumar 100 %, con cada uno entre 5 y 70 %." }, 400);
@@ -348,7 +351,7 @@ Reglas:
   }
 
   // ───────────── Por qué esta dieta (solo para el nutriólogo) ─────────────
-  // Se pide cuando los 6 días ya existen, para que la explicación hable de los platillos y totales reales.
+  // Se pide cuando los días ya existen, para que la explicación hable de los platillos y totales reales.
   // No se guarda ni sale en el PDF: solo se muestra al nutriólogo al generar.
   const instruccionesJust = `Eres un nutriólogo mexicano que explica a su COLEGA (el nutriólogo tratante) por qué esta dieta semanal es una buena opción para este paciente. Habla de usted a un profesional, con lenguaje técnico claro y breve.
 Reglas:
@@ -383,13 +386,13 @@ Reglas:
   try {
     const promesaRecomendaciones = recomendar();
     const simultaneas = concurrenciaIA();
-    const resultados: ResultadoDia[] = new Array(DIAS_DIETA.length);
+    const resultados: ResultadoDia[] = new Array(diasSel.length);
     let siguiente = 0;
     await Promise.all(
-      Array.from({ length: Math.min(simultaneas, DIAS_DIETA.length) }, async () => {
-        while (siguiente < DIAS_DIETA.length) {
+      Array.from({ length: Math.min(simultaneas, diasSel.length) }, async () => {
+        while (siguiente < diasSel.length) {
           const i = siguiente++;
-          resultados[i] = await generarDia(DIAS_DIETA[i], i);
+          resultados[i] = await generarDia(diasSel[i], i);
         }
       })
     );
@@ -407,7 +410,7 @@ Reglas:
     const dias: Record<string, ComidaDieta[]> = {};
     const totales: Record<string, Totales> = {};
     const desviados: string[] = [];
-    DIAS_DIETA.forEach((d, i) => {
+    diasSel.forEach((d, i) => {
       const r = resultados[i] as Extract<ResultadoDia, { ok: true }>;
       dias[d] = r.comidas;
       totales[d] = r.totales;

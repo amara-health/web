@@ -32,7 +32,12 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
 
   // Título y encabezado de días, una sola vez por página.
   const paginas = new Set<number>();
-  const encabezado = (n: number) => {
+  // Después del menú (recomendaciones, progreso, datos del nutriólogo y firma) ya no se dibuja el recuadro verde ni los días.
+  let menuTerminado = false;
+  // Se usa la hoja actual del documento: el número que reporta autoTable se equivoca cuando la tabla empieza en una hoja agregada a mano.
+  const encabezado = (_n?: number) => {
+    if (menuTerminado) return;
+    const n = doc.internal.getCurrentPageInfo().pageNumber;
     if (paginas.has(n)) return;
     paginas.add(n);
     doc.setPage(n);
@@ -119,6 +124,8 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
   doc.text("Medidas:", M, y);
   doc.setFont("helvetica", "normal");
   doc.text(MEDIDAS_TXT, M + 38, y);
+  menuTerminado = true;
+  const TOPE_SIGUIENTES = M; // las hojas sin menú no llevan encabezado: se aprovecha todo el espacio
 
   // Recomendaciones para el paciente: en azul, para distinguirlas del menú (verde), después de la dieta.
   const recomendaciones = (info.recomendaciones ?? []).filter((t) => t.trim());
@@ -131,11 +138,11 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     if (inicio > H - 80) {
       doc.addPage();
       encabezado(doc.getNumberOfPages());
-      inicio = TOPE + 8;
+      inicio = TOPE_SIGUIENTES + 8;
     }
     autoTable(doc, {
       startY: inicio,
-      margin: { top: TOPE, left: M, right: M, bottom: 36 },
+      margin: { top: TOPE_SIGUIENTES, left: M, right: M, bottom: 36 },
       tableWidth: ancho,
       theme: "plain",
       head: [[{ content: "Recomendaciones para ti", styles: { halign: "left", fontStyle: "bold", fontSize: 10, fillColor: AZUL, textColor: [255, 255, 255], cellPadding: { top: 5, right: 8, bottom: 5, left: 8 } } }]],
@@ -152,7 +159,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     if (cursor + alto <= H - 36) return;
     doc.addPage();
     encabezado(doc.getNumberOfPages());
-    cursor = TOPE + 8;
+    cursor = TOPE_SIGUIENTES + 8;
   };
 
   if (info.progreso) {
@@ -170,7 +177,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     if (filas.length) {
       autoTable(doc, {
         startY: cursor,
-        margin: { top: TOPE, left: M, right: M, bottom: 36 },
+        margin: { top: TOPE_SIGUIENTES, left: M, right: M, bottom: 36 },
         tableWidth: Math.min(ancho, 460),
         theme: "plain",
         head: [...cabeza("Tu progreso: de tu primera consulta a hoy", 4), ["Medida", "Inicio", "Actual", "Cambio"].map((t, i) => ({ content: t, styles: { halign: i ? ("center" as const) : ("left" as const), fontStyle: "bold" as const, fillColor: MORADO_CLARO, textColor: MORADO_OSCURO } }))],
@@ -193,7 +200,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     } else {
       autoTable(doc, {
         startY: cursor,
-        margin: { top: TOPE, left: M, right: M, bottom: 36 },
+        margin: { top: TOPE_SIGUIENTES, left: M, right: M, bottom: 36 },
         tableWidth: Math.min(ancho, 460),
         theme: "plain",
         head: cabeza("Tu progreso", 1),
@@ -215,7 +222,7 @@ export async function descargarDietaPdf(dias: Record<string, ComidaDieta[]>, inf
     hacerEspacio(34 + datos.length * 20);
     autoTable(doc, {
       startY: cursor,
-      margin: { top: TOPE, left: M, right: M, bottom: 36 },
+      margin: { top: TOPE_SIGUIENTES, left: M, right: M, bottom: 36 },
       tableWidth: Math.min(ancho, 460),
       theme: "plain",
       head: [[{ content: "Tu nutriólogo", colSpan: 2, styles: { halign: "left", fontStyle: "bold", fontSize: 10, fillColor: PIZARRA, textColor: [255, 255, 255], cellPadding: { top: 5, right: 8, bottom: 5, left: 8 } } }]],

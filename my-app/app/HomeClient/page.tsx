@@ -214,16 +214,27 @@ export default function HomeClient() {
     setDatos(false);
   };
   // El paciente califica una cita concluida, una sola vez. La función de la base de datos valida que sea suya.
+  const [abierta, setAbierta] = useState<string | null>(null); // cita (no la última) con el formulario de calificación abierto
+  const [gracias, setGracias] = useState(false);
+  useEffect(() => {
+    if (!gracias) return;
+    const t = setTimeout(() => setGracias(false), 5000);
+    return () => clearTimeout(t);
+  }, [gracias]);
   async function calificar(citaId: string, estrellas: number, comentario: string): Promise<string | null> {
     const { error } = await supabase.rpc("calificar_cita", { p_cita_id: citaId, p_estrellas: estrellas, p_comentario: comentario || null });
     if (error) return /ya fue calificada/i.test(error.message) ? "Esta cita ya fue calificada." : "No pudimos guardar tu calificación. Inténtalo de nuevo.";
     setCitas((l) => l.map((x) => (x.id === citaId ? { ...x, estrellas, comentario: comentario || null } : x)));
+    setAbierta(null);
+    setGracias(true);
     return null;
   }
   const activa = dietas.find((d) => d.activa);
   const proxima = ahora ? citas.find((c) => (c.estado === "programada" || c.estado === "en_proceso") && c.cuando >= ahora) : undefined;
   const anteriores = ahora ? citas.filter((c) => c !== proxima && (c.cuando < ahora || c.estado !== "programada")).reverse() : [];
   const metricas = construirMetricas(inicio, actual);
+  // Citas concluidas que el paciente aún no califica, de la más reciente a la más antigua.
+  const porCalificar = citas.filter((c) => c.estado === "concluida" && !c.estrellas).reverse();
 
   const spinner = (
     <div role="status" aria-label="Cargando" className="flex justify-center py-10">
@@ -264,6 +275,51 @@ export default function HomeClient() {
         </section>
 
         {error && <p role="alert" className="rounded-xl bg-red-50 text-red-500 px-4 py-3 text-sm">{error}</p>}
+
+        {gracias && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">¡Gracias por calificar tu cita! Tu opinión ayuda a mejorar tu atención.</p>}
+
+        {!cargando && porCalificar.length > 0 && (
+          <section aria-labelledby="titulo-por-calificar" className="rounded-2xl border border-orange-200 bg-orange-50 p-6 shadow-sm">
+            <div className="flex items-start gap-3">
+              <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange-500 text-xl text-white">★</span>
+              <div>
+                <h2 id="titulo-por-calificar" className="text-xl font-semibold">
+                  {porCalificar.length === 1 ? "Tienes 1 cita por calificar" : `Tienes ${porCalificar.length} citas por calificar`}
+                </h2>
+                <p className="mt-0.5 text-sm text-stone-500">Cuéntanos qué tan satisfecho quedaste. Solo toma unos segundos.</p>
+              </div>
+            </div>
+            <div className="mt-4 rounded-xl bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-orange-600">Tu última cita</p>
+              <p className="font-semibold">{fechaLarga(porCalificar[0].cuando)} · {horaDe(porCalificar[0].cuando)}</p>
+              <p className="text-sm text-stone-500">{nutriologo || "Tu nutriólogo"}</p>
+              <CalificarCita key={porCalificar[0].id} onEnviar={(n, t) => calificar(porCalificar[0].id, n, t)} />
+            </div>
+            {porCalificar.length > 1 && (
+              <div className="mt-4">
+                <h3 className="text-sm font-semibold">Citas anteriores pendientes</h3>
+                <ul className="mt-2 space-y-2">
+                  {porCalificar.slice(1).map((c) => (
+                    <li key={c.id} className="rounded-xl bg-white p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-medium">{fechaLarga(c.cuando)} · {horaDe(c.cuando)}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAbierta((a) => (a === c.id ? null : c.id))}
+                          aria-expanded={abierta === c.id}
+                          className="rounded-xl border border-orange-300 px-3 py-1.5 text-sm font-semibold text-orange-700 hover:bg-orange-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                        >
+                          {abierta === c.id ? "Cerrar" : "Calificar"}
+                        </button>
+                      </div>
+                      {abierta === c.id && <CalificarCita key={c.id} onEnviar={(n, t) => calificar(c.id, n, t)} />}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
 
         <div className="grid gap-6 md:grid-cols-3">
           <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm md:col-span-2">

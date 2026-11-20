@@ -44,5 +44,5 @@ export async function POST(req: Request) {
   }
   await registrarBitacora(superId, { nutriologoId: creado?.user?.id, entidad: "nutriologo", entidadId: creado?.user?.id, accion: "Dio de alta a un nutriólogo", detalle: { contrasena: escrita ? "definida por el supernutriólogo" : "generada por el sistema" } });
   // La contraseña solo se devuelve si la generó el sistema, y se muestra una sola vez.
-  return NextResponse.json({ ok: true, contrasena: escrita ? undefined : contrasena });
+  return NextResponse.json({ ok: true, id: creado?.user?.id, contrasena: escrita ? undefined : contrasena });
 }

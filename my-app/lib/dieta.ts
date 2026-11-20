@@ -1,6 +1,12 @@
 // Estructura de la dieta semanal. La usan la ruta de Gemini, la pantalla del nutriólogo, el PDF y la vista del paciente.
 // Formato: una dieta = días -> comidas; cada comida tiene (opcionalmente) un nombre de platillo y grupos de alimentos con porción.
-export const DIAS_DIETA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+export const DIAS_DIETA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+// Días que se pidieron al generar: al menos uno, sin repetir, en el orden de la semana. null si no es válido.
+export function diasValidos(x: unknown): string[] | null {
+  if (!Array.isArray(x)) return null;
+  const sel = DIAS_DIETA.filter((d) => x.includes(d));
+  return sel.length && sel.length === new Set(x).size ? sel : null;
+}
 export const MOMENTOS_DIETA = ["Desayuno", "Colación 1", "Comida", "Colación 2 (Pre-entreno)", "Cena"];
 export const MOMENTOS_CON_PLATILLO = ["Desayuno", "Comida", "Cena"]; // las colaciones también llevan nombre, pero lo arma el código // llevan nombre de platillo (y, a futuro, imagen)
 

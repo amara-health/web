@@ -11,7 +11,7 @@ import { CamposMedidas } from "@/components/CamposMedidas";
 import Ventana from "@/components/Ventana";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
 import { estructuradosDe } from "@/lib/historia";
-import { ALCANCE_COMPLETO, MAX_COLACIONES, TIEMPOS_PRINCIPALES, detalleDe, type DietaGen, type TiempoPrincipal, limpiarRecomendaciones, sumarNutrimentos, textoNutr, type Nutrimentos } from "@/lib/dieta";
+import { ALCANCE_COMPLETO, DIAS_DIETA, MAX_COLACIONES, TIEMPOS_PRINCIPALES, detalleDe, type DietaGen, type TiempoPrincipal, limpiarRecomendaciones, sumarNutrimentos, textoNutr, type Nutrimentos } from "@/lib/dieta";
 import { revisarAlergias, type AlertaAlergia } from "@/lib/alergias";
 import { descargarDietaPdf } from "@/lib/dietaPdf";
 import { cargarFirma, progresoPdf } from "@/lib/firma";
@@ -74,6 +74,7 @@ function CitaContenido() {
   const [notaDieta, setNotaDieta] = useState("");
   const [alimentacion, setAlimentacion] = useState<"omnivora" | "vegetariana" | "vegana">("omnivora");
   const [observaciones, setObservaciones] = useState(""); // comentarios para "Generar otra dieta"
+  const [diasSel, setDiasSel] = useState<string[]>(DIAS_DIETA); // todos marcados al empezar
   const [tiemposSel, setTiemposSel] = useState<TiempoPrincipal[]>(ALCANCE_COMPLETO.tiempos);
   const [colaciones, setColaciones] = useState(ALCANCE_COMPLETO.colaciones);
   const [dietaGen, setDietaGen] = useState<DietaGen | null>(null);
@@ -280,6 +281,7 @@ function CitaContenido() {
     const kcal = Number(kcalTxt);
     if (!Number.isInteger(kcal) || kcal < KCAL_MIN || kcal > KCAL_MAX) return setError(`Escribe la meta diaria de calorías (entre ${KCAL_MIN} y ${KCAL_MAX}).`);
     if (!macrosValidos(macrosNum)) return setError("El reparto de macronutrientes debe sumar 100 %, con cada uno entre 5 y 70 %.");
+    if (!diasSel.length) return setError("Elige al menos un día de la semana.");
     if (!tiemposSel.length) return setError("Elige al menos un tiempo de comida: Desayuno, Comida o Cena.");
     const obs = conObservaciones ? observaciones.trim() : "";
     const anterior = obs ? resumenDietaActual() : "";
@@ -291,7 +293,7 @@ function CitaContenido() {
       const res = await fetch("/api/dietas/generar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clienteId: paciente.id, objetivo, actividad, kcal, nota: notaDieta.trim(), macros: macrosNum, alcance: { tiempos: tiemposSel, colaciones }, alimentacion, observaciones: obs, dietaAnterior: anterior }),
+        body: JSON.stringify({ clienteId: paciente.id, objetivo, actividad, kcal, nota: notaDieta.trim(), macros: macrosNum, alcance: { tiempos: tiemposSel, colaciones }, dias: diasSel, alimentacion, observaciones: obs, dietaAnterior: anterior }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "No se pudo generar la dieta. Inténtalo de nuevo.");
@@ -683,6 +685,23 @@ function CitaContenido() {
                     </select>
                     {alimentacion !== "omnivora" && <p className="mt-1 text-sm text-stone-500">El servidor revisa cada alimento que propone la IA y le pide corregir los que no correspondan.</p>}
                   </div>
+                  <fieldset>
+                    <legend className="mb-1 text-sm font-medium">Días de la semana</legend>
+                    <div className="flex flex-wrap gap-x-5 gap-y-2">
+                      {DIAS_DIETA.map((d) => (
+                        <label key={d} className="flex cursor-pointer items-center gap-2 text-base">
+                          <input
+                            type="checkbox"
+                            checked={diasSel.includes(d)}
+                            onChange={(e) => setDiasSel((prev) => (e.target.checked ? DIAS_DIETA.filter((x) => x === d || prev.includes(x)) : prev.filter((x) => x !== d)))}
+                            className="h-5 w-5 accent-emerald-700"
+                          />
+                          {d}
+                        </label>
+                      ))}
+                    </div>
+                    <p className={`mt-1 text-sm ${diasSel.length ? "text-stone-500" : "text-red-500"}`}>Elige al menos uno. Con menos días la dieta se genera más rápido.</p>
+                  </fieldset>
                   <fieldset>
                     <legend className="mb-1 text-sm font-medium">Tiempos de comida</legend>
                     <div className="flex flex-wrap gap-x-5 gap-y-2">

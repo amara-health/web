@@ -32,7 +32,7 @@ export default function PerfilProfesional() {
       <main className="mx-auto max-w-3xl space-y-6 px-5 py-8">
         <div>
           <h1 className="text-3xl font-semibold">Mi perfil profesional</h1>
-          <p className="mt-1 text-stone-500">Tu formación y los documentos que respaldan tu perfil.</p>
+          <p className="mt-1 text-stone-500">Tu formación y los documentos que respaldan tu perfil. Los datos y documentos los captura el administrador.</p>
         </div>
         <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
           {cargando ? <p className="text-sm text-stone-500">Cargando...</p> : (
@@ -45,7 +45,7 @@ export default function PerfilProfesional() {
           )}
         </section>
         <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-          <DocumentosNutriologo />
+          <DocumentosNutriologo soloLectura />
         </section>
       </main>
     </div>

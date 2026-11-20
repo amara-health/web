@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
 // Muestra una calificación de 1 a 5 (solo lectura).
 export function EstrellasLectura({ valor, className = "" }: { valor: number; className?: string }) {
@@ -21,6 +21,7 @@ export function CalificarCita({ onEnviar }: { onEnviar: (estrellas: number, come
   const [comentario, setComentario] = useState("");
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const idComentario = useId();
 
   async function enviar() {
     if (!valor) return setError("Elige de 1 a 5 estrellas.");
@@ -50,9 +51,9 @@ export function CalificarCita({ onEnviar }: { onEnviar: (estrellas: number, come
         ))}
         {valor > 0 && <span className="ml-2 text-sm text-stone-500">{TEXTOS[valor]}</span>}
       </div>
-      <label htmlFor="comentario-cita" className="sr-only">Comentario (opcional)</label>
+      <label htmlFor={idComentario} className="sr-only">Comentario (opcional)</label>
       <textarea
-        id="comentario-cita"
+        id={idComentario}
         value={comentario}
         onChange={(e) => setComentario(e.target.value)}
         maxLength={500}

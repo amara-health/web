@@ -12,8 +12,8 @@ export const claveIA = () => (esOpenAI() ? process.env.IA_API_KEY : process.env.
 export const modeloIA = () => (esOpenAI() ? process.env.IA_MODELO || "" : process.env.ANTHROPIC_MODEL || "claude-haiku-5-5");
 export const modeloRespaldoIA = () => (esOpenAI() ? process.env.IA_MODELO_RESPALDO || modeloIA() : process.env.ANTHROPIC_MODEL_RESPALDO || modeloIA());
 export const nombreVariables = () => (esOpenAI() ? "IA_API_KEY / IA_MODELO / IA_BASE_URL" : "ANTHROPIC_API_KEY / ANTHROPIC_MODEL");
-// Con Claude se piden los 6 días a la vez (una sola ronda): con 3 en paralelo la generación tardaba dos rondas y podía pasar del tiempo límite.
-export const concurrenciaIA = () => Math.max(1, Number(process.env.IA_CONCURRENCIA) || (esOpenAI() ? 2 : 6));
+// Con Claude se piden los 7 días a la vez (una sola ronda): con 3 en paralelo la generación tardaba dos rondas y podía pasar del tiempo límite.
+export const concurrenciaIA = () => Math.max(1, Number(process.env.IA_CONCURRENCIA) || (esOpenAI() ? 2 : 7));
 
 function extra(): Record<string, unknown> {
   try { const o = JSON.parse(process.env.IA_EXTRA || "{}"); return o && typeof o === "object" ? o : {}; } catch { return {}; }

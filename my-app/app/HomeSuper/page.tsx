@@ -45,6 +45,7 @@ export default function HomeSuper() {
   const [bloqueo, setBloqueo] = useState<Nutriologo | null>(null);
   const [motivoBloqueo, setMotivoBloqueo] = useState("");
   const [errorVentana, setErrorVentana] = useState("");
+  const [archivosNuevos, setArchivosNuevos] = useState<File[]>([]);
   const [trabajando, setTrabajando] = useState(false);
   const [credencial, setCredencial] = useState<{ correo: string; contrasena: string } | null>(null);
   const [miClave, setMiClave] = useState(false);
@@ -82,6 +83,17 @@ export default function HomeSuper() {
     window.location.assign("/start");
   }
 
+  function agregarArchivos(lista: FileList | null) {
+    if (!lista) return;
+    const nuevos: File[] = [];
+    for (const a of Array.from(lista)) {
+      if (a.type !== "application/pdf" && !/\.pdf$/i.test(a.name)) { setErrorVentana("Solo se permiten archivos PDF."); continue; }
+      if (a.size > 5 * 1024 * 1024) { setErrorVentana(`“${a.name}” pesa más de 5 MB.`); continue; }
+      nuevos.push(a);
+    }
+    setArchivosNuevos((p) => [...p, ...nuevos].slice(0, 5));
+  }
+
   async function guardar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -92,9 +104,23 @@ export default function HomeSuper() {
     const r = editando ? await llamar(`/api/nutriologos/${editando.id}`, "PATCH", datos) : await llamar("/api/nutriologos", "POST", datos);
     setTrabajando(false);
     if (!r.ok) return setErrorVentana(String(r.datos.error ?? "No se pudo guardar."));
+    // Documentos elegidos al registrar: se suben ya con el nutriólogo creado.
+    let fallidos = 0;
+    if (!editando && archivosNuevos.length && typeof r.datos.id === "string") {
+      for (const a of archivosNuevos) {
+        const fd = new FormData();
+        fd.append("archivo", a);
+        fd.append("nutriologoId", r.datos.id);
+        const ok = await fetch("/api/documentos-nutriologo", { method: "POST", body: fd }).then((x) => x.ok).catch(() => false);
+        if (!ok) fallidos++;
+      }
+    }
+    setArchivosNuevos([]);
     setFormulario(null);
-    if (!editando && r.datos.contrasena) setCredencial({ correo: datos.correo.trim().toLowerCase(), contrasena: String(r.datos.contrasena) });
-    else setAviso(editando ? "Cambios guardados." : "Nutriólogo creado.");
+    const mostroClave = !editando && Boolean(r.datos.contrasena);
+    if (mostroClave) setCredencial({ correo: datos.correo.trim().toLowerCase(), contrasena: String(r.datos.contrasena) });
+    if (fallidos) setAviso(`Nutriólogo creado, pero ${fallidos} documento(s) no se pudieron subir. Edítalo para volver a subirlos.`);
+    else if (!mostroClave) setAviso(editando ? "Cambios guardados." : "Nutriólogo creado.");
     void cargar();
   }
 
@@ -162,7 +188,7 @@ export default function HomeSuper() {
             <h1 className="text-2xl font-semibold">Nutriólogos</h1>
             <p className="text-sm text-stone-500">Crea, edita, bloquea y elimina las cuentas de los nutriólogos.</p>
           </div>
-          <button onClick={() => { setErrorVentana(""); setFormulario("nuevo"); }} className={botonPrincipal}>+ Nuevo nutriólogo</button>
+          <button onClick={() => { setErrorVentana(""); setArchivosNuevos([]); setFormulario("nuevo"); }} className={botonPrincipal}>+ Nuevo nutriólogo</button>
         </div>
 
         {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{error}</p>}
@@ -204,16 +230,37 @@ export default function HomeSuper() {
             <Campo id="escuela" etiqueta="Escuela donde realizó sus estudios" required minLength={3} maxLength={120} placeholder="Nombre de la universidad o escuela" defaultValue={editando?.escuela ?? ""} autoComplete="off" />
             <div className="grid gap-4 sm:grid-cols-2">
               <Campo id="carrera" etiqueta="Carrera estudiada" required minLength={3} maxLength={120} placeholder="Ej. Licenciatura en Nutrición" defaultValue={editando?.carrera ?? ""} autoComplete="off" />
-              <Campo id="cedula" etiqueta="Cédula profesional" inputMode="numeric" pattern="[0-9]{7,8}" maxLength={8} title="7 u 8 dígitos, solo números" required defaultValue={editando?.cedula ?? ""} autoComplete="off" onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, ""); }} />
+              <Campo id="cedula" etiqueta="Cédula profesional" pattern="[A-Za-z0-9]{5,15}" minLength={5} maxLength={15} title="Letras y números, de 5 a 15 caracteres" required defaultValue={editando?.cedula ?? ""} autoComplete="off" onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase(); }} />
             </div>
-            {!editando && <p className="text-xs text-stone-500">Los documentos (cédula, título, etc.; hasta 5 PDF) los sube el propio nutriólogo desde “Perfil profesional” al entrar a su cuenta.</p>}
+            {!editando && (
+              <div className="rounded-xl border border-stone-200 p-4">
+                <h3 className="font-semibold">Documentos (opcional)</h3>
+                <p className="mt-1 text-sm text-stone-500">Cédula, título u otros. Solo PDF, hasta 5 archivos de máximo 5 MB. Solo tú puedes subirlos; el nutriólogo únicamente los ve.</p>
+                {archivosNuevos.length > 0 && (
+                  <ul className="mt-3 space-y-1 text-sm">
+                    {archivosNuevos.map((a, i) => (
+                      <li key={`${a.name}-${i}`} className="flex items-center justify-between gap-2 rounded-lg bg-stone-50 px-3 py-2">
+                        <span className="min-w-0 truncate">{a.name}</span>
+                        <button type="button" onClick={() => setArchivosNuevos((p) => p.filter((_, j) => j !== i))} aria-label={`Quitar ${a.name}`} className="font-semibold text-red-500 hover:underline">Quitar</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {archivosNuevos.length < 5 && (
+                  <label className="mt-3 inline-block cursor-pointer rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold transition focus-within:ring-2 hover:border-emerald-700 hover:text-emerald-700">
+                    + Agregar PDF
+                    <input type="file" accept="application/pdf,.pdf" multiple className="sr-only" onChange={(e) => { agregarArchivos(e.target.files); e.target.value = ""; }} />
+                  </label>
+                )}
+              </div>
+            )}
             {!editando && (
               <div>
                 <Campo id="contrasena" etiqueta="Contraseña (opcional)" type="text" minLength={10} autoComplete="off" />
                 <p className="mt-1 text-xs text-stone-500">Si la dejas vacía, el sistema genera una y te la muestra una sola vez.</p>
               </div>
             )}
-            {editando && <div className="rounded-xl border border-stone-200 p-4"><DocumentosNutriologo nutriologoId={editando.id} soloLectura /></div>}
+            {editando && <div className="rounded-xl border border-stone-200 p-4"><DocumentosNutriologo nutriologoId={editando.id} /></div>}
             {errorVentana && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-500">{errorVentana}</p>}
             <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={trabajando} className={botonPrincipal}>{trabajando ? "Guardando..." : "Guardar"}</button>
