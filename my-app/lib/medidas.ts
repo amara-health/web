@@ -121,3 +121,17 @@ export function calcularImc(peso: unknown, talla: unknown): string | null {
   if (!(p > 0) || !(t >= 50 && t <= 250)) return null;
   return (p / ((t / 100) * (t / 100))).toFixed(1);
 }
+
+// Punto de partida de cada medida: el registro de inicio y, para lo que ese registro no trae (nulo), el primer registro posterior que sí lo tiene.
+// Así una medida que se empezó a capturar después de la primera consulta también muestra su cambio, en lugar de quedarse en 0.
+export function completarInicio(inicio: Medidas | null, fila: Medidas | null | undefined): Medidas | null {
+  if (!inicio || !fila) return inicio;
+  const copia: Medidas = { ...inicio };
+  for (const [k] of CAMPOS_MEDIDAS) if (copia[k] == null && fila[k] != null) copia[k] = fila[k];
+  return copia;
+}
+// filas va de la más reciente a la más antigua (como llegan de la base de datos).
+export function inicioEfectivo(filas: Medidas[]): Medidas | null {
+  const ini = filas.find((x) => x.tipo === "inicio") ?? null;
+  return [...filas].reverse().reduce<Medidas | null>((acc, f) => (f.tipo === "inicio" ? acc : completarInicio(acc, f)), ini);
+}

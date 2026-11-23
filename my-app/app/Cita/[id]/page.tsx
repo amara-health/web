@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { cargarPaciente, guardarPaciente } from "@/lib/pacientes";
 import QrCobro from "@/components/QrCobro";
-import { CAMPOS_MEDIDAS, COLUMNAS_MEDIDAS, COLUMNAS_OBLIGATORIAS, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
+import { CAMPOS_MEDIDAS, COLUMNAS_MEDIDAS, COLUMNAS_OBLIGATORIAS, construirMetricas, completarInicio, inicioEfectivo, leerMedidas, type Medidas } from "@/lib/medidas";
 import { CamposMedidas } from "@/components/CamposMedidas";
 import Ventana from "@/components/Ventana";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
@@ -116,7 +116,7 @@ function CitaContenido() {
       return setCargando(false);
     }
     const filas = (m.data ?? []) as unknown as Medidas[];
-    setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
+    setInicio(inicioEfectivo(filas));
     setActual(filas.find((x) => x.tipo === "actual") ?? null);
     setPrevia(filas.length > 1 ? filas[1] : null); // filas va de la más reciente a la más antigua
     const baseCarga = filas.find((x) => x.tipo === "actual") ?? filas.find((x) => x.tipo === "inicio") ?? null;
@@ -238,7 +238,7 @@ function CitaContenido() {
     const { data, error: err } = await supabase.from("medidas").insert({ cliente_id: paciente.id, tipo: inicio ? "actual" : "inicio", cita_id: id, ...fila }).select(`tipo, ${COLUMNAS_MEDIDAS}`).single();
     setGuardando(false);
     if (err || !data) return setError("No se pudo guardar la información. Inténtalo de nuevo.");
-    if (inicio) { setPrevia(actual ?? inicio); setActual(data as unknown as Medidas); }
+    if (inicio) { setPrevia(actual ?? inicio); setActual(data as unknown as Medidas); setInicio(completarInicio(inicio, data as unknown as Medidas)); }
     else setInicio(data as unknown as Medidas);
     setMsgMotivo("");
     setMsgMedidas("Datos actualizados.");

@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { cargarPaciente, guardarPaciente, cargarPacientes } from "@/lib/pacientes";
 import Ventana from "@/components/Ventana";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
-import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, leerMedidas, type Medidas } from "@/lib/medidas";
+import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, inicioEfectivo, leerMedidas, type Medidas } from "@/lib/medidas";
 import { CamposMedidas } from "@/components/CamposMedidas";
 import { FrecuenciaLectura } from "@/components/TablaFrecuencia";
 import { GENEROS, ESTADOS_CIVILES } from "@/lib/historia";
@@ -116,7 +116,7 @@ function ClientPlanContenido() {
     for (const x of (mc.data ?? []) as MedidasDeCita[]) porCita[x.cita_id] = x; // el más reciente de cada cita
     setMedidasCita(porCita);
     const filas = (m.data ?? []) as unknown as Medidas[];
-    setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
+    setInicio(inicioEfectivo(filas));
     setActual(filas.find((x) => x.tipo === "actual") ?? null); // la más reciente (orden descendente)
     setPrevia(filas.length > 1 ? filas[1] : null); // filas va de la más reciente a la más antigua
     setCargando(false);

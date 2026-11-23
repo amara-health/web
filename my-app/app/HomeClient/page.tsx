@@ -8,7 +8,7 @@ import { cargarPacientes } from "@/lib/pacientes";
 import Ventana from "@/components/Ventana";
 import { CalificarCita, EstrellasLectura } from "@/components/Estrellas";
 import { Donas, TablaDatos, BotonOjo } from "@/components/Progreso";
-import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, type Medidas } from "@/lib/medidas";
+import { COLUMNAS_MEDIDAS, COLUMNAS_MEDIDAS_CITA, resumenMedidas, type MedidasDeCita, construirMetricas, inicioEfectivo, type Medidas } from "@/lib/medidas";
 import { lineaItem, limpiarRecomendaciones, sumarNutrimentos, textoNutr, type ComidaDieta, type GrupoDieta } from "@/lib/dieta";
 import { descargarDietaPdf, precargarPdf } from "@/lib/dietaPdf";
 import { cargarFirma, progresoPdf } from "@/lib/firma";
@@ -188,7 +188,7 @@ export default function HomeClient() {
       setMedidasCita(porCita);
       setCitas(((ci.data ?? []) as FilaCita[]).map((x) => ({ id: x.id, cuando: new Date(x.fecha_hora), estado: x.estado, pagado: x.pago_estado === "pagado", monto: x.monto == null ? null : Number(x.monto), metodo: x.pago_metodo, estrellas: x.satisfaccion, comentario: x.satisfaccion_comentario })));
       const filas = (m.data ?? []) as unknown as Medidas[];
-      setInicio(filas.find((x) => x.tipo === "inicio") ?? null);
+      setInicio(inicioEfectivo(filas));
       setActual(filas.find((x) => x.tipo === "actual") ?? null);
       setPrevia(filas.length > 1 ? filas[1] : null); // filas va de la más reciente a la más antigua
       setCargando(false);
