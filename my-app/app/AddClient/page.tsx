@@ -80,6 +80,18 @@ export default function AddClient() {
     router.push("/MisPacientes");
   }
 
+  // Borra solo lo que ya se escribió o eligió en la sección de datos generales (los campos son no controlados, así que se vacían en el DOM).
+  function limpiarCampos(e: React.MouseEvent<HTMLButtonElement>) {
+    const zona = e.currentTarget.closest("[data-limpiable]");
+    if (!zona) return;
+    zona.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input, textarea, select").forEach((el) => {
+      if (el instanceof HTMLSelectElement) el.selectedIndex = 0; // vuelve a "Selecciona una opción"
+      else if (el instanceof HTMLInputElement && (el.type === "radio" || el.type === "checkbox")) el.checked = false;
+      else el.value = "";
+    });
+    setError("");
+  }
+
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const datos: Record<string, unknown> = Object.fromEntries(new FormData(e.currentTarget).entries());
@@ -187,7 +199,7 @@ export default function AddClient() {
                   )}
                 </div>
               ) : (
-              <div className="grid gap-4 border-t border-stone-200 p-6 sm:grid-cols-2">
+              <div data-limpiable={s.obligatoria ? "" : undefined} className="grid gap-4 border-t border-stone-200 p-6 sm:grid-cols-2">
                 {s.campos.map(([etiqueta, tipo = "text", opciones]) => {
                   const id = slug(etiqueta);
                   return (
@@ -221,6 +233,13 @@ export default function AddClient() {
                     </div>
                   );
                 })}
+                {s.obligatoria && (
+                  <div className="sm:col-span-2">
+                    <button type="button" onClick={limpiarCampos} className="rounded-xl border border-stone-200 px-4 py-2 text-sm font-semibold hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700">
+                      Limpiar campos
+                    </button>
+                  </div>
+                )}
               </div>
               )}
               {s.estructurado && (
