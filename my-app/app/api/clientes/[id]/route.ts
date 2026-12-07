@@ -93,3 +93,45 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   return responder({ contrasenaTemporal: contrasena, vence });
 }
+
+// Elimina al cliente (solo su nutriólogo puede hacerlo) y también su cuenta de acceso.
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+
+  // 1. Quién llama y si el cliente es suyo
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return responder({ error: "No autorizado" }, 401);
+
+  const { data: cliente } = await supabase
+    .from("clientes")
+    .select("id, user_id")
+    .eq("id", id)
+    .eq("nutriologo_id", user.id)
+    .maybeSingle();
+  if (!cliente) return responder({ error: "Cliente no encontrado" }, 404);
+
+  const admin = createAdminClient();
+
+  // 2. Contraseña temporal guardada (si existe)
+  await admin.from("claves_temporales").delete().eq("cliente_id", cliente.id);
+
+  // 3. La fila del cliente
+  const { error: errCliente } = await admin.from("clientes").delete().eq("id", cliente.id);
+  if (errCliente) {
+    console.error("Error al eliminar cliente:", errCliente);
+    if (errCliente.code === "23503") {
+      return responder({ error: "No se pudo eliminar: el cliente tiene citas, dietas o pagos relacionados." }, 409);
+    }
+    return responder({ error: "No se pudo eliminar el cliente" }, 500);
+  }
+
+  // 4. Su perfil y su cuenta de acceso
+  if (cliente.user_id) {
+    await admin.from("perfiles").delete().eq("id", cliente.user_id);
+    const { error: errCuenta } = await admin.auth.admin.deleteUser(cliente.user_id);
+    if (errCuenta) console.error("Cliente eliminado, pero no su cuenta de acceso:", errCuenta);
+  }
+
+  return responder({ ok: true, mensaje: "Cliente eliminado correctamente." });
+}
