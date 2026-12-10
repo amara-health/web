@@ -117,7 +117,7 @@ export default function Start() {
           onClick={abrirModal}
           className="rounded-xl border border-stone-200 bg-white px-4 py-2 text-sm font-semibold text-stone-900 shadow-sm transition hover:border-emerald-700 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
         >
-          Soy nutriólogo
+          Soy nutriólOgo
         </button>
         </div>
       </header>
