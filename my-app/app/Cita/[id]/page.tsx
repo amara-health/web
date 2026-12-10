@@ -276,7 +276,7 @@ function CitaContenido() {
     return Object.entries(dietaGen.dias)
       .map(([dia, cs]) => `${dia}: ` + cs.map((c) => `${c.momento}${c.nombre ? ` (${c.nombre})` : ""} - ${c.grupos.flatMap((g) => g.items.map((x) => x.alimento)).join(", ")}`).join(" | "))
       .join("\n")
-      .slice(0, 3000);
+      .slice(0, 8000);
   }
 
   async function generarDieta(conObservaciones = false) {
